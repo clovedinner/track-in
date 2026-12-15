@@ -31,7 +31,7 @@
     "@prisma/client": "7.10.1",
     "gray-matter": "^4.0.3",
     "markdown-it": "^15.0.3",
-    "next": "16.4.3",
+    "next": "16.5.1",
     "react": "19.2.9",
     "react-dom": "19.2.9"
   },
@@ -44,7 +44,7 @@
     "@types/react-dom": "^19",
     "dotenv": "^18.0.5",
     "eslint": "^9",
-    "eslint-config-next": "16.4.3",
+    "eslint-config-next": "16.5.1",
     "msw": "^2.15.0",
     "prisma": "7.10.1",
     "tailwindcss": "^4",
