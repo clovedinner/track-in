@@ -58,6 +58,7 @@ export type OutboxDelivery = (job: OutboxJob) => Promise<DeliveryResult>;
 
 export type OutboxWorkerOptions = {
   batchSize?: number;
+  concurrency?: number;
   maxAttempts?: number;
   baseDelayMs?: number;
   maxDelayMs?: number;
@@ -66,6 +67,7 @@ export type OutboxWorkerOptions = {
 };
 
 const DEFAULT_BATCH_SIZE = 25;
+const DEFAULT_CONCURRENCY = 5;
 const DEFAULT_MAX_ATTEMPTS = 8;
 const DEFAULT_BASE_DELAY_MS = 30_000;
 const DEFAULT_MAX_DELAY_MS = 60 * 60 * 1_000;
@@ -94,8 +96,10 @@ export async function processDueOutbox(
   let retrying = 0;
   let permanentlyFailed = 0;
   const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
+  const rawConcurrency = options.concurrency ?? DEFAULT_CONCURRENCY;
+  const concurrency = Math.max(1, Number.isFinite(rawConcurrency) ? Math.floor(rawConcurrency) : DEFAULT_CONCURRENCY);
 
-  for (const job of claimed) {
+  const processJob = async (job: OutboxJob): Promise<void> => {
     const timestamp = now();
     let result: DeliveryResult;
     try {
@@ -115,7 +119,7 @@ export async function processDueOutbox(
         responseSummary: result.responseSummary,
       });
       delivered += 1;
-      continue;
+      return;
     }
 
     const nextAttemptCount = job.attemptCount + 1;
@@ -128,7 +132,7 @@ export async function processDueOutbox(
         error: result.error.slice(0, 1_000),
       });
       permanentlyFailed += 1;
-      continue;
+      return;
     }
 
     await repository.markRetryableFailed(job.id, {
@@ -139,6 +143,26 @@ export async function processDueOutbox(
       error: result.error.slice(0, 1_000),
     });
     retrying += 1;
+  };
+
+  let nextIndex = 0;
+  const workerCount = Math.min(concurrency, claimed.length);
+  const settled = await Promise.allSettled(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < claimed.length) {
+        const job = claimed[nextIndex];
+        nextIndex += 1;
+        if (!job) {
+          break;
+        }
+        await processJob(job);
+      }
+    }),
+  );
+
+  const firstRejection = settled.find((entry): entry is PromiseRejectedResult => entry.status === "rejected");
+  if (firstRejection) {
+    throw firstRejection.reason;
   }
 
   return { claimed: claimed.length, delivered, retrying, permanentlyFailed };

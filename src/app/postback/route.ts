@@ -1,6 +1,7 @@
 import { Prisma } from "@/generated/prisma/client";
 
 import { prisma } from "@/lib/database/prisma";
+import { clientRateLimitKey, createRateLimiter } from "@/lib/http/rate-limit";
 import { getCorrelationId } from "@/lib/observability/correlation-id";
 import { logger } from "@/lib/observability/logger";
 import {
@@ -12,6 +13,7 @@ import {
 } from "@/lib/conversions/intake";
 
 const PIXEL = Uint8Array.from(Buffer.from("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==", "base64"));
+const postbackRateLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 300 });
 
 function pixelResponse(correlationId: string, status = 200): Response {
   return new Response(PIXEL, {
@@ -26,6 +28,21 @@ function pixelResponse(correlationId: string, status = 200): Response {
 
 export async function GET(request: Request): Promise<Response> {
   const correlationId = getCorrelationId(request);
+  const limit = postbackRateLimiter.check(clientRateLimitKey(request));
+  if (!limit.allowed) {
+    logger.warn("public_postback.rate_limited", {
+      correlationId,
+      retryAfterSeconds: limit.retryAfterSeconds,
+    });
+    return new Response("Too many requests.", {
+      status: 429,
+      headers: {
+        "Cache-Control": "no-store",
+        "Retry-After": String(limit.retryAfterSeconds),
+        "x-request-id": correlationId,
+      },
+    });
+  }
   const url = new URL(request.url);
 
   let input;
@@ -36,23 +53,31 @@ export async function GET(request: Request): Promise<Response> {
   }
 
   try {
-    const existing = await prisma.conversion.findUnique({
-      where: { source_eventId: { source: PUBLIC_POSTBACK_SOURCE, eventId: input.eventId } },
-      select: { id: true },
-    });
+    const [existing, click] = await Promise.all([
+      prisma.conversion.findUnique({
+        where: { source_eventId: { source: PUBLIC_POSTBACK_SOURCE, eventId: input.eventId } },
+        select: { id: true },
+      }),
+      prisma.click.findUnique({
+        where: { clickId: input.cid },
+        select: {
+          id: true,
+          trafficSourceId: true,
+          trackingTokens: true,
+          campaign: { select: { defaultCurrency: true, ownerId: true } },
+          trafficSource: { select: { enabled: true, configuration: true } },
+        },
+      }),
+    ]);
     if (existing) return pixelResponse(correlationId);
-
-    const click = await prisma.click.findUnique({
-      where: { clickId: input.cid },
-      select: {
-        id: true,
-        trafficSourceId: true,
-        trackingTokens: true,
-        campaign: { select: { defaultCurrency: true, ownerId: true } },
-        trafficSource: { select: { enabled: true, configuration: true } },
-      },
-    });
     if (!click) return pixelResponse(correlationId, 404);
+
+    const needsPerEventLookup =
+      click.trafficSource?.enabled === true
+      && typeof click.trafficSource.configuration === "object"
+      && click.trafficSource.configuration !== null
+      && !Array.isArray(click.trafficSource.configuration)
+      && (click.trafficSource.configuration as Record<string, unknown>).postbackMode === "per_event";
 
     const conversion = await prisma.$transaction(async (transaction) => {
       const created = await transaction.conversion.create({
@@ -72,10 +97,12 @@ export async function GET(request: Request): Promise<Response> {
         select: { id: true },
       });
 
-      const conversionDefinitions = await transaction.customConversion.findMany({
-        where: { ownerId: click.campaign.ownerId },
-        select: { id: true, eventValues: true, sendPostbackToTrafficSource: true },
-      });
+      const conversionDefinitions = needsPerEventLookup
+        ? await transaction.customConversion.findMany({
+          where: { ownerId: click.campaign.ownerId },
+          select: { id: true, eventValues: true, sendPostbackToTrafficSource: true },
+        })
+        : [];
       const destination = click.trafficSource?.enabled
         ? getConversionPostbackDestination(click.trafficSource.configuration, input.eventType, conversionDefinitions)
         : undefined;

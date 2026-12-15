@@ -54,21 +54,29 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   try {
-    const existing = await prisma.conversion.findUnique({
-      where: { source_eventId: { source: MONEY_SITE_SOURCE, eventId: input.event_id } },
-      select: conversionSelect,
-    });
+    const [existing, click] = await Promise.all([
+      prisma.conversion.findUnique({
+        where: { source_eventId: { source: MONEY_SITE_SOURCE, eventId: input.event_id } },
+        select: conversionSelect,
+      }),
+      prisma.click.findUnique({
+        where: { clickId: input.cid },
+        select: { id: true, trafficSourceId: true, trackingTokens: true, campaign: { select: { ownerId: true } }, trafficSource: { select: { id: true, enabled: true, configuration: true } } },
+      }),
+    ]);
     if (existing) {
       return response({ status: "duplicate", conversion_id: existing.id }, 200, correlationId);
     }
-
-    const click = await prisma.click.findUnique({
-      where: { clickId: input.cid },
-      select: { id: true, trafficSourceId: true, trackingTokens: true, campaign: { select: { ownerId: true } }, trafficSource: { select: { id: true, enabled: true, configuration: true } } },
-    });
     if (!click) {
       return apiErrorResponse(new ApiError("not_found", 404, "Unknown click ID."), correlationId);
     }
+
+    const needsPerEventLookup =
+      click.trafficSource?.enabled === true
+      && typeof click.trafficSource.configuration === "object"
+      && click.trafficSource.configuration !== null
+      && !Array.isArray(click.trafficSource.configuration)
+      && (click.trafficSource.configuration as Record<string, unknown>).postbackMode === "per_event";
 
     const conversion = await prisma.$transaction(async (transaction) => {
       const created = await transaction.conversion.create({
@@ -88,10 +96,12 @@ export async function POST(request: Request): Promise<Response> {
         select: { id: true },
       });
 
-      const conversionDefinitions = await transaction.customConversion.findMany({
-        where: { ownerId: click.campaign.ownerId },
-        select: { id: true, eventValues: true, sendPostbackToTrafficSource: true },
-      });
+      const conversionDefinitions = needsPerEventLookup
+        ? await transaction.customConversion.findMany({
+          where: { ownerId: click.campaign.ownerId },
+          select: { id: true, eventValues: true, sendPostbackToTrafficSource: true },
+        })
+        : [];
       const destination = click.trafficSource?.enabled
         ? getConversionPostbackDestination(click.trafficSource.configuration, input.event_type, conversionDefinitions)
         : undefined;

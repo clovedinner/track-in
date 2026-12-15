@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/database/prisma";
 import { getCorrelationId } from "@/lib/observability/correlation-id";
 import { logger } from "@/lib/observability/logger";
+import { getCachedActiveCampaignBySlug } from "@/lib/tracking/campaign-cache";
 import {
   buildTrackingDestination,
   collectTrackingTokens,
@@ -18,19 +19,24 @@ export async function GET(request: Request, context: TrackingRouteContext): Prom
   const correlationId = getCorrelationId(request);
   const { campaignSlug } = await context.params;
 
-  const campaign = await prisma.campaign.findFirst({
-    where: {
-      slug: campaignSlug,
-      status: "active",
-    },
-    select: {
-      id: true,
-      destinationUrl: true,
-      trafficSourceId: true,
-      allowedTrackingParameters: true,
-      trafficSource: { select: { configuration: true } },
-    },
-  });
+  const campaign = await getCachedActiveCampaignBySlug(campaignSlug, () =>
+    prisma.campaign.findFirst({
+      where: {
+        slug: campaignSlug,
+        status: "active",
+      },
+      select: {
+        id: true,
+        slug: true,
+        trackingMode: true,
+        destinationUrl: true,
+        offerId: true,
+        trafficSourceId: true,
+        allowedTrackingParameters: true,
+        trafficSource: { select: { configuration: true } },
+      },
+    }),
+  );
 
   if (!campaign) {
     logger.warn("tracking.campaign_not_found", { campaignSlug, correlationId });
@@ -41,11 +47,11 @@ export async function GET(request: Request, context: TrackingRouteContext): Prom
   }
 
   const clickId = createClickId();
+  const requestUrl = new URL(request.url);
   const configuredParameters = enabledTrafficSourceParameters(campaign.trafficSource?.configuration);
   const allowedParameters = configuredParameters.length > 0 ? configuredParameters : campaign.allowedTrackingParameters;
-  const trackingTokens = collectTrackingTokens(new URL(request.url).searchParams, allowedParameters);
+  const trackingTokens = collectTrackingTokens(requestUrl.searchParams, allowedParameters);
   const destination = buildTrackingDestination(campaign.destinationUrl, clickId, trackingTokens);
-  const requestUrl = new URL(request.url);
   const forwardedFor = request.headers.get("x-forwarded-for");
   const ipAddress = forwardedFor?.split(",")[0]?.trim() || null;
 

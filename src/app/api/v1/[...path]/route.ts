@@ -122,20 +122,31 @@ async function handle(request: Request, path: string[]) {
     catch (error) { return invalidRequest(error instanceof Error ? error.message : "Invalid conversion data.", requestId); }
 
     try {
-      const existing = await prisma.conversion.findUnique({ where: { source_eventId: { source: MONEY_SITE_SOURCE, eventId: input.event_id } }, select: { id: true } });
+      const [existing, click] = await Promise.all([
+        prisma.conversion.findUnique({ where: { source_eventId: { source: MONEY_SITE_SOURCE, eventId: input.event_id } }, select: { id: true } }),
+        prisma.click.findUnique({
+          where: { clickId: input.cid },
+          select: { id: true, trafficSourceId: true, trackingTokens: true, campaign: { select: { ownerId: true } }, trafficSource: { select: { enabled: true, configuration: true } } },
+        }),
+      ]);
       if (existing) return NextResponse.json({ status: "duplicate", conversion_id: existing.id }, { headers: { "x-request-id": requestId } });
-      const click = await prisma.click.findUnique({
-        where: { clickId: input.cid },
-        select: { id: true, trafficSourceId: true, trackingTokens: true, campaign: { select: { ownerId: true } }, trafficSource: { select: { enabled: true, configuration: true } } },
-      });
       if (!click || click.campaign.ownerId !== authenticated.principal.id) return NextResponse.json({ error: { code: "not_found", message: "Unknown click ID.", request_id: requestId } }, { status: 404, headers: { "x-request-id": requestId } });
+
+      const needsPerEventLookup =
+        click.trafficSource?.enabled === true
+        && typeof click.trafficSource.configuration === "object"
+        && click.trafficSource.configuration !== null
+        && !Array.isArray(click.trafficSource.configuration)
+        && (click.trafficSource.configuration as Record<string, unknown>).postbackMode === "per_event";
 
       const conversion = await prisma.$transaction(async (transaction) => {
         const created = await transaction.conversion.create({
           data: { clickRecordId: click.id, source: MONEY_SITE_SOURCE, eventId: input.event_id, eventType: input.event_type, occurredAt: input.occurred_at, valueMinor: input.value_minor, currency: input.currency, transactionReference: input.transaction_reference, payloadHash: hashConversionPayload(payload), validationState: "accepted", correlationId: requestId },
           select: { id: true },
         });
-        const definitions = await transaction.customConversion.findMany({ where: { ownerId: authenticated.principal.id }, select: { id: true, eventValues: true, sendPostbackToTrafficSource: true } });
+        const definitions = needsPerEventLookup
+          ? await transaction.customConversion.findMany({ where: { ownerId: authenticated.principal.id }, select: { id: true, eventValues: true, sendPostbackToTrafficSource: true } })
+          : [];
         const destination = click.trafficSource?.enabled ? getConversionPostbackDestination(click.trafficSource.configuration, input.event_type, definitions) : undefined;
         if (!isSetupTestClick(click.trackingTokens) && click.trafficSourceId !== null && click.trafficSource?.enabled && destination !== undefined) {
           await transaction.outboundPostback.create({ data: { conversionId: created.id, trafficSourceId: click.trafficSourceId, destination, correlationId: requestId } });

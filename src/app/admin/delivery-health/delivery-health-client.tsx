@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { OutboundPostbackStatus } from "@/generated/prisma/enums";
 
 type Status = "pending" | "processing" | "retryable_failed" | "delivered" | "permanently_failed";
 type Filter = Status | "all";
@@ -9,7 +9,7 @@ type Filter = Status | "all";
 type Postback = {
   id: string;
   destination_host: string | null;
-  status: Status;
+  status: OutboundPostbackStatus;
   attempt_count: number;
   next_attempt_at: string | null;
   last_response_status: number | null;
@@ -35,6 +35,12 @@ type HealthResponse = {
   postbacks: Postback[];
 };
 
+type DeliveryHealthClientProps = {
+  timezone: string;
+  initialData?: HealthResponse;
+  initialFilter?: Filter;
+};
+
 const filters: Array<{ value: Filter; label: string }> = [
   { value: "all", label: "All deliveries" },
   { value: "pending", label: "Pending" },
@@ -45,7 +51,7 @@ const filters: Array<{ value: Filter; label: string }> = [
 ];
 
 
-function statusLabel(status: Status) {
+function statusLabel(status: OutboundPostbackStatus) {
   return status.replaceAll("_", " ");
 }
 
@@ -53,21 +59,23 @@ function shortId(value: string) {
   return `${value.slice(0, 8)}…${value.slice(-6)}`;
 }
 
-function statusClass(status: Status) {
+function statusClass(status: OutboundPostbackStatus) {
   if (status === "delivered") return "border-[#121212] bg-[#F0C020] text-[#121212]";
   if (status === "permanently_failed") return "border-[#D02020] bg-[#F0F0F0] text-[#8b3d23]";
   if (status === "retryable_failed") return "border-[#F0C020] bg-[#F0C020] text-[#121212]";
   return "border-[#121212] bg-[#F0F0F0] text-[#121212]";
 }
 
-export default function DeliveryHealthClient({ timezone }: { timezone: string }) {
+export default function DeliveryHealthClient({ timezone, initialData, initialFilter }: DeliveryHealthClientProps) {
   const formatDate = (value: string | null) => value ? `${new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: timezone }).format(new Date(value))} ${timezone}` : "—";
-  const [filter, setFilter] = useState<Filter>("all");
-  const [data, setData] = useState<HealthResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const resolvedInitialFilter = initialFilter ?? "all";
+  const [filter, setFilter] = useState<Filter>(resolvedInitialFilter);
+  const [data, setData] = useState<HealthResponse | null>(initialData ?? null);
+  const [loading, setLoading] = useState(!initialData);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [retrying, setRetrying] = useState<string | null>(null);
+  const hydratedFilterRef = useRef<Filter | null>(initialData ? resolvedInitialFilter : null);
 
   const load = useCallback(async (selected: Filter, signal?: AbortSignal) => {
     setLoading(true);
@@ -87,9 +95,11 @@ export default function DeliveryHealthClient({ timezone }: { timezone: string })
   }, []);
 
   useEffect(() => {
+    if (hydratedFilterRef.current !== null && hydratedFilterRef.current === filter) {
+      return;
+    }
+    hydratedFilterRef.current = null;
     const controller = new AbortController();
-    // The effect synchronizes this screen with the protected API on mount and filter changes.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     void load(filter, controller.signal);
     return () => controller.abort();
   }, [filter, load]);

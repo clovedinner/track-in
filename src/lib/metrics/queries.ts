@@ -1,4 +1,5 @@
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
+import { DEFAULT_TIMEZONE, isValidTimezone } from "@/lib/timezone";
 import { calculateDashboardMetrics, type DashboardMetrics } from "./formulas";
 
 export type DashboardFilters = {
@@ -8,9 +9,12 @@ export type DashboardFilters = {
   campaignId?: string;
   trafficSourceId?: string;
   eventType?: string;
+  timezone?: string;
 };
 
-export type DashboardDb = Pick<PrismaClient, "click" | "conversion" | "outboundPostback">;
+export type DashboardDb = Pick<PrismaClient, "click" | "conversion" | "outboundPostback"> & {
+  $queryRaw?: PrismaClient["$queryRaw"];
+};
 
 export type OverviewMetrics = DashboardMetrics & {
   pendingDeliveries: number;
@@ -20,7 +24,23 @@ export type OverviewMetrics = DashboardMetrics & {
 
 export type DailyMetric = DashboardMetrics & { date: string };
 
+type DeliveryStatusCountRow = {
+  status: string;
+  count: bigint | number | string;
+};
+
+type DailyMetricRow = {
+  date: string;
+  clicks: bigint | number | string;
+  conversions: bigint | number | string;
+  revenueMinor: string | bigint | number;
+};
+
 const deliveryStatuses = ["pending", "processing", "retryable_failed", "permanently_failed"] as const;
+
+function resolveTimezone(timezone?: string): string {
+  return timezone && isValidTimezone(timezone) ? timezone : DEFAULT_TIMEZONE;
+}
 
 function dateWhere(from?: Date, to?: Date): Prisma.DateTimeFilter | undefined {
   if (!from && !to) return undefined;
@@ -48,13 +68,98 @@ function conversionWhere(filters: DashboardFilters): Prisma.ConversionWhereInput
   };
 }
 
-function bigintToNumber(value: bigint | null | undefined, field: string): number {
+function bigintToNumber(value: bigint | number | string | null | undefined, field: string): number {
   if (value === null || value === undefined) return 0;
-  const numberValue = Number(value);
-  if (!Number.isSafeInteger(numberValue)) {
+  if (typeof value === "number") {
+    if (!Number.isSafeInteger(value)) {
+      throw new Error(`${field} exceeds the dashboard numeric range.`);
+    }
+    return value;
+  }
+  const big = typeof value === "bigint" ? value : BigInt(value);
+  if (big > BigInt(Number.MAX_SAFE_INTEGER) || big < BigInt(Number.MIN_SAFE_INTEGER)) {
     throw new Error(`${field} exceeds the dashboard numeric range.`);
   }
-  return numberValue;
+  return Number(big);
+}
+
+function buildDeliveryStatusQuery(filters: DashboardFilters): Prisma.Sql {
+  const conditions: Prisma.Sql[] = [
+    Prisma.sql`op.status IN ('pending'::outbound_postback_status, 'processing'::outbound_postback_status, 'retryable_failed'::outbound_postback_status, 'permanently_failed'::outbound_postback_status)`,
+  ];
+  if (filters.from) conditions.push(Prisma.sql`conv.occurred_at >= ${filters.from}`);
+  if (filters.to) conditions.push(Prisma.sql`conv.occurred_at < ${filters.to}`);
+  if (filters.campaignId) conditions.push(Prisma.sql`cl.campaign_id = ${filters.campaignId}::uuid`);
+  if (filters.trafficSourceId) conditions.push(Prisma.sql`cl.traffic_source_id = ${filters.trafficSourceId}::uuid`);
+  if (filters.ownerId) conditions.push(Prisma.sql`ca.owner_id = ${filters.ownerId}::uuid`);
+
+  const joinCampaign = filters.ownerId
+    ? Prisma.sql`JOIN campaigns ca ON ca.id = cl.campaign_id`
+    : Prisma.empty;
+
+  return Prisma.sql`
+    SELECT op.status::text AS status, COUNT(*) AS count
+    FROM outbound_postbacks op
+    JOIN conversions conv ON conv.id = op.conversion_id
+    JOIN clicks cl ON cl.id = conv.click_record_id
+    ${joinCampaign}
+    WHERE ${Prisma.join(conditions, " AND ")}
+    GROUP BY op.status
+  `;
+}
+
+function buildCampaignDailyMetricsQuery(
+  campaignId: string,
+  filters: Omit<DashboardFilters, "campaignId">,
+  timezone: string,
+): Prisma.Sql {
+  const clickConditions: Prisma.Sql[] = [Prisma.sql`cl.campaign_id = ${campaignId}::uuid`];
+  if (filters.from) clickConditions.push(Prisma.sql`cl.clicked_at >= ${filters.from}`);
+  if (filters.to) clickConditions.push(Prisma.sql`cl.clicked_at < ${filters.to}`);
+  if (filters.trafficSourceId) clickConditions.push(Prisma.sql`cl.traffic_source_id = ${filters.trafficSourceId}::uuid`);
+  if (filters.ownerId) clickConditions.push(Prisma.sql`ca.owner_id = ${filters.ownerId}::uuid`);
+
+  const conversionConditions: Prisma.Sql[] = [Prisma.sql`cl.campaign_id = ${campaignId}::uuid`];
+  if (filters.from) conversionConditions.push(Prisma.sql`conv.occurred_at >= ${filters.from}`);
+  if (filters.to) conversionConditions.push(Prisma.sql`conv.occurred_at < ${filters.to}`);
+  if (filters.trafficSourceId) conversionConditions.push(Prisma.sql`cl.traffic_source_id = ${filters.trafficSourceId}::uuid`);
+  if (filters.ownerId) conversionConditions.push(Prisma.sql`ca.owner_id = ${filters.ownerId}::uuid`);
+  if (filters.eventType) conversionConditions.push(Prisma.sql`conv.event_type = ${filters.eventType}`);
+
+  const joinCampaign = filters.ownerId
+    ? Prisma.sql`JOIN campaigns ca ON ca.id = cl.campaign_id`
+    : Prisma.empty;
+
+  return Prisma.sql`
+    WITH click_days AS (
+      SELECT
+        TO_CHAR(DATE_TRUNC('day', cl.clicked_at AT TIME ZONE ${timezone}), 'YYYY-MM-DD') AS day,
+        COUNT(*) AS clicks
+      FROM clicks cl
+      ${joinCampaign}
+      WHERE ${Prisma.join(clickConditions, " AND ")}
+      GROUP BY 1
+    ),
+    conversion_days AS (
+      SELECT
+        TO_CHAR(DATE_TRUNC('day', conv.occurred_at AT TIME ZONE ${timezone}), 'YYYY-MM-DD') AS day,
+        COUNT(*) AS conversions,
+        COALESCE(SUM(conv.value_minor), 0) AS revenue_minor
+      FROM conversions conv
+      JOIN clicks cl ON cl.id = conv.click_record_id
+      ${joinCampaign}
+      WHERE ${Prisma.join(conversionConditions, " AND ")}
+      GROUP BY 1
+    )
+    SELECT
+      COALESCE(c.day, v.day) AS date,
+      COALESCE(c.clicks, 0) AS clicks,
+      COALESCE(v.conversions, 0) AS conversions,
+      COALESCE(v.revenue_minor, 0)::text AS "revenueMinor"
+    FROM click_days c
+    FULL OUTER JOIN conversion_days v ON v.day = c.day
+    ORDER BY date ASC
+  `;
 }
 
 export async function getOverviewMetrics(
@@ -64,13 +169,51 @@ export async function getOverviewMetrics(
   const database = db ?? (await import("@/lib/database/prisma")).prisma;
   const clickFilter = clickWhere(filters);
   const conversionFilter = conversionWhere(filters);
+
+  if (typeof database.$queryRaw === "function") {
+    const [clicks, conversionAggregate, deliveryRows] = await Promise.all([
+      database.click.count({ where: clickFilter }),
+      database.conversion.aggregate({ where: conversionFilter, _count: { _all: true }, _sum: { valueMinor: true } }),
+      database.$queryRaw<DeliveryStatusCountRow[]>(buildDeliveryStatusQuery(filters)),
+    ]);
+
+    let pendingDeliveries = 0;
+    let retryingDeliveries = 0;
+    let permanentlyFailedDeliveries = 0;
+    for (const row of deliveryRows) {
+      const count = bigintToNumber(row.count, "delivery count");
+      if (row.status === "pending" || row.status === "processing") {
+        pendingDeliveries += count;
+      } else if (row.status === "retryable_failed") {
+        retryingDeliveries += count;
+      } else if (row.status === "permanently_failed") {
+        permanentlyFailedDeliveries += count;
+      }
+    }
+
+    const metrics = calculateDashboardMetrics({
+      clicks,
+      conversions: conversionAggregate._count._all,
+      revenueMinor: bigintToNumber(conversionAggregate._sum.valueMinor, "revenue"),
+    });
+    return { ...metrics, pendingDeliveries, retryingDeliveries, permanentlyFailedDeliveries };
+  }
+
+  const deliveryConversionFilter = {
+    occurredAt: dateWhere(filters.from, filters.to),
+    click: {
+      ...(filters.campaignId ? { campaignId: filters.campaignId } : {}),
+      ...(filters.trafficSourceId ? { trafficSourceId: filters.trafficSourceId } : {}),
+      ...(filters.ownerId ? { campaign: { ownerId: filters.ownerId } } : {}),
+    },
+  };
   const [clicks, conversionAggregate, pendingDeliveries, retryingDeliveries, permanentlyFailedDeliveries] =
     await Promise.all([
       database.click.count({ where: clickFilter }),
       database.conversion.aggregate({ where: conversionFilter, _count: { _all: true }, _sum: { valueMinor: true } }),
-      database.outboundPostback.count({ where: { status: { in: ["pending", "processing"] }, conversion: { occurredAt: dateWhere(filters.from, filters.to), click: { ...(filters.campaignId ? { campaignId: filters.campaignId } : {}), ...(filters.trafficSourceId ? { trafficSourceId: filters.trafficSourceId } : {}), ...(filters.ownerId ? { campaign: { ownerId: filters.ownerId } } : {}) } } } }),
-      database.outboundPostback.count({ where: { status: "retryable_failed", conversion: { occurredAt: dateWhere(filters.from, filters.to), click: { ...(filters.campaignId ? { campaignId: filters.campaignId } : {}), ...(filters.trafficSourceId ? { trafficSourceId: filters.trafficSourceId } : {}), ...(filters.ownerId ? { campaign: { ownerId: filters.ownerId } } : {}) } } } }),
-      database.outboundPostback.count({ where: { status: "permanently_failed", conversion: { occurredAt: dateWhere(filters.from, filters.to), click: { ...(filters.campaignId ? { campaignId: filters.campaignId } : {}), ...(filters.trafficSourceId ? { trafficSourceId: filters.trafficSourceId } : {}), ...(filters.ownerId ? { campaign: { ownerId: filters.ownerId } } : {}) } } } }),
+      database.outboundPostback.count({ where: { status: { in: ["pending", "processing"] }, conversion: deliveryConversionFilter } }),
+      database.outboundPostback.count({ where: { status: "retryable_failed", conversion: deliveryConversionFilter } }),
+      database.outboundPostback.count({ where: { status: "permanently_failed", conversion: deliveryConversionFilter } }),
     ]);
   const metrics = calculateDashboardMetrics({
     clicks,
@@ -86,22 +229,20 @@ export async function getCampaignDailyMetrics(
   db?: DashboardDb,
 ): Promise<DailyMetric[]> {
   const database = db ?? (await import("@/lib/database/prisma")).prisma;
-  const clickRows = await database.click.findMany({ where: clickWhere({ ...filters, campaignId }), select: { clickedAt: true } });
-  const conversionRows = await database.conversion.findMany({
-    where: conversionWhere({ ...filters, campaignId }),
-    select: { occurredAt: true, valueMinor: true },
-  });
-  const days = new Map<string, { clicks: number; conversions: number; revenueMinor: number }>();
-  const ensure = (date: string) => days.get(date) ?? (days.set(date, { clicks: 0, conversions: 0, revenueMinor: 0 }), days.get(date)!);
-  for (const row of clickRows) ensure(row.clickedAt.toISOString().slice(0, 10)).clicks += 1;
-  for (const row of conversionRows) {
-    const day = ensure(row.occurredAt.toISOString().slice(0, 10));
-    day.conversions += 1;
-    day.revenueMinor += bigintToNumber(row.valueMinor, "revenue");
+  if (typeof database.$queryRaw !== "function") {
+    throw new Error("getCampaignDailyMetrics requires a database client with $queryRaw.");
   }
-  return [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, facts]) => ({
-    date,
-    ...calculateDashboardMetrics(facts),
+  const timezone = resolveTimezone(filters.timezone);
+  const rows = await database.$queryRaw<DailyMetricRow[]>(
+    buildCampaignDailyMetricsQuery(campaignId, filters, timezone),
+  );
+  return rows.map((row) => ({
+    date: row.date,
+    ...calculateDashboardMetrics({
+      clicks: bigintToNumber(row.clicks, "clicks"),
+      conversions: bigintToNumber(row.conversions, "conversions"),
+      revenueMinor: bigintToNumber(row.revenueMinor, "revenue"),
+    }),
   }));
 }
 

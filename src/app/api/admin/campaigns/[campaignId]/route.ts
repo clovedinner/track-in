@@ -6,6 +6,7 @@ import { getCorrelationId } from "@/lib/observability/correlation-id";
 import { requireCurrentUser } from "@/lib/auth/current-user";
 import { CampaignInputError, parseCampaignSettingsPatch } from "@/lib/admin/campaigns";
 import { logger } from "@/lib/observability/logger";
+import { invalidateCampaignCache } from "@/lib/tracking/campaign-cache";
 
 type Context = { params: Promise<{ campaignId: string }> };
 
@@ -60,6 +61,7 @@ export async function PATCH(request: Request, context: Context): Promise<NextRes
       } });
       return updated;
     });
+    invalidateCampaignCache({ campaignId });
     return NextResponse.json({ campaign: updated }, { headers: { "x-request-id": correlationId } });
   } catch (error) {
     if (error instanceof ApiError) return apiErrorResponse(error, correlationId);

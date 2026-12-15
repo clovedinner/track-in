@@ -5,6 +5,7 @@ import { OfferInputError, parseOfferInput } from "@/lib/admin/offers";
 import { ApiError, apiErrorResponse } from "@/lib/http/api-error";
 import { getCorrelationId } from "@/lib/observability/correlation-id";
 import { requireCurrentUser } from "@/lib/auth/current-user";
+import { invalidateCampaignCache } from "@/lib/tracking/campaign-cache";
 
 type Context = { params: Promise<{ offerId: string }> };
 
@@ -38,6 +39,7 @@ export async function PATCH(request: Request, context: Context) {
       return updated;
     });
     if (!offer) return apiErrorResponse(new ApiError("not_found", 404, "Offer not found."), correlationId);
+    if (input.offerUrl) invalidateCampaignCache({ offerId });
     return NextResponse.json({ offer }, { headers: { "x-request-id": correlationId } });
   } catch (error) {
     if (error instanceof OfferInputError) return apiErrorResponse(new ApiError("invalid_request", 400, `${error.field}: ${error.message}`), correlationId);

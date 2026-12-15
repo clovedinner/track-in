@@ -316,6 +316,8 @@ model Click {
 
   @@index([campaignId, clickedAt(sort: Desc)])
   @@index([trafficSourceId, clickedAt(sort: Desc)])
+  @@index([clickedAt(sort: Desc)], map: "clicks_clicked_at_idx")
+  @@index([campaignId, clickedAt(sort: Desc), id(sort: Desc)], map: "clicks_campaign_clicked_at_id_idx")
   @@map("clicks")
 }
 
@@ -338,6 +340,7 @@ model Conversion {
 
   @@unique([source, eventId])
   @@index([clickRecordId])
+  @@index([clickRecordId, occurredAt(sort: Desc)], map: "conversions_click_occurred_at_idx")
   @@index([receivedAt(sort: Desc)])
   @@index([occurredAt(sort: Desc)])
   @@map("conversions")
@@ -367,6 +370,8 @@ model OutboundPostback {
   @@unique([conversionId, trafficSourceId, destination])
   @@index([conversionId])
   @@index([status, nextAttemptAt])
+  @@index([createdAt(sort: Desc)], map: "outbound_postbacks_created_at_idx")
+  @@index([status, updatedAt(sort: Desc)], map: "outbound_postbacks_status_updated_at_idx")
   @@map("outbound_postbacks")
 }
 

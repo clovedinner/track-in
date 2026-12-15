@@ -4,68 +4,30 @@ import { getCorrelationId } from "@/lib/observability/correlation-id";
 import { logger } from "@/lib/observability/logger";
 import { ApiError, apiErrorResponse } from "@/lib/http/api-error";
 import { OfferInputError, parseOfferInput } from "@/lib/admin/offers";
+import { getOffersWorkspace } from "@/lib/admin/offers-data";
 import { requireCurrentUser } from "@/lib/auth/current-user";
-import { getCustomConversionCounts } from "@/lib/admin/custom-conversion-metrics";
-
-type OfferActivity = { offerId: string; eventType: string | null; count: bigint };
+import { resolveDateRange } from "@/lib/date-range";
 
 export async function GET(request: Request) {
   const correlationId = getCorrelationId(request);
+  let user;
+  try { user = await requireCurrentUser(); } catch { return apiErrorResponse(new ApiError("unauthorized", 401, "Authentication required."), correlationId); }
   try {
-    const user = await requireCurrentUser();
-    const [offers, customConversions, activity] = await Promise.all([
-      prisma.offer.findMany({
-        where: { ownerId: user.id },
-        orderBy: { createdAt: "desc" },
-        select: { id: true, name: true, offerUrl: true, createdAt: true },
-      }),
-      prisma.customConversion.findMany({
-        where: { ownerId: user.id, includeInConversions: true },
-        select: { id: true, name: true, eventValues: true, includeInConversions: true },
-      }),
-      prisma.$queryRaw<OfferActivity[]>`
-        WITH offer_campaigns AS (
-          SELECT campaigns.id, campaigns.offer_id
-          FROM campaigns
-          JOIN offers ON offers.id = campaigns.offer_id
-          WHERE offers.owner_id = ${user.id}::uuid AND campaigns.owner_id = ${user.id}::uuid
-        )
-        SELECT offer_campaigns.offer_id AS "offerId", NULL::text AS "eventType", COUNT(*) AS count
-        FROM offer_campaigns
-        JOIN clicks ON clicks.campaign_id = offer_campaigns.id
-        GROUP BY offer_campaigns.offer_id
-        UNION ALL
-        SELECT offer_campaigns.offer_id AS "offerId", conversions.event_type AS "eventType", COUNT(*) AS count
-        FROM offer_campaigns
-        JOIN clicks ON clicks.campaign_id = offer_campaigns.id
-        JOIN conversions ON conversions.click_record_id = clicks.id
-        GROUP BY offer_campaigns.offer_id, conversions.event_type
-      `,
-    ]);
-
-    const visitsByOffer = new Map<string, number>();
-    const conversionsByOffer = new Map<string, { eventType: string; count: number }[]>();
-    for (const { offerId, eventType, count } of activity) {
-      if (eventType === null) {
-        visitsByOffer.set(offerId, Number(count));
-        continue;
-      }
-      const eventCounts = conversionsByOffer.get(offerId) ?? [];
-      eventCounts.push({ eventType, count: Number(count) });
-      conversionsByOffer.set(offerId, eventCounts);
-    }
-
-    const rows = offers.map((offer) => {
-      const eventCounts = conversionsByOffer.get(offer.id) ?? [];
-      return {
-        ...offer,
-        visits: visitsByOffer.get(offer.id) ?? 0,
-        conversions: eventCounts.reduce((total, event) => total + event.count, 0),
-        errors: 0,
-        customConversionCounts: getCustomConversionCounts(eventCounts, customConversions),
-      };
+    const url = new URL(request.url);
+    const dateRange = resolveDateRange(
+      {
+        range: url.searchParams.get("range"),
+        from: url.searchParams.get("from"),
+        to: url.searchParams.get("to"),
+      },
+      user.timezone,
+      { defaultPreset: "all" },
+    );
+    const { offers, customConversions } = await getOffersWorkspace(user.id, {
+      from: dateRange.from,
+      to: dateRange.to,
     });
-    return NextResponse.json({ offers: rows, customConversions }, { headers: { "x-request-id": correlationId } });
+    return NextResponse.json({ offers, customConversions }, { headers: { "x-request-id": correlationId } });
   } catch (error) {
     logger.error("admin.offer_list_failed", { requestId: correlationId, errorType: error instanceof Error ? error.name : "Unknown" });
     return apiErrorResponse(new ApiError("internal_error", 500, "Unable to list offers."), correlationId);

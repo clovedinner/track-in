@@ -7,6 +7,7 @@ import { ApiError, apiErrorResponse } from "@/lib/http/api-error";
 import { getCorrelationId } from "@/lib/observability/correlation-id";
 import { logger } from "@/lib/observability/logger";
 import { requireCurrentUser } from "@/lib/auth/current-user";
+import { invalidateCampaignCache } from "@/lib/tracking/campaign-cache";
 
 type Source = { id: string; name: string; type: string; enabled: boolean; credentialSecretRef: string | null; configuration: unknown; retryPolicy: unknown; createdAt: Date; updatedAt: Date };
 const select = { id: true, name: true, type: true, enabled: true, credentialSecretRef: true, configuration: true, retryPolicy: true, createdAt: true, updatedAt: true } as const;
@@ -42,6 +43,7 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
       },
       select,
     });
+    invalidateCampaignCache({ trafficSourceId: id });
     logger.info("admin.traffic_source_updated", { trafficSourceId: id, provider: source.type, requestId: correlationId });
     return NextResponse.json({ trafficSource: safe(source) }, { headers: { "x-request-id": correlationId } });
   } catch (error) {

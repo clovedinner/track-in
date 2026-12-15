@@ -23,10 +23,16 @@ async function readApiError(response: Response, fallback: string) {
   return body.error?.message ?? fallback;
 }
 
-export default function CustomConversionsClient() {
-  const [items, setItems] = useState<CustomConversion[]>([]);
-  const [limit, setLimit] = useState(20);
-  const [loading, setLoading] = useState(true);
+type CustomConversionsClientProps = {
+  initialItems?: CustomConversion[];
+  initialLimit?: number;
+};
+
+export default function CustomConversionsClient({ initialItems, initialLimit }: CustomConversionsClientProps = {}) {
+  const hasInitialItems = initialItems !== undefined;
+  const [items, setItems] = useState<CustomConversion[]>(initialItems ?? []);
+  const [limit, setLimit] = useState(initialLimit ?? 20);
+  const [loading, setLoading] = useState(!hasInitialItems);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -49,6 +55,7 @@ export default function CustomConversionsClient() {
   }, []);
 
   useEffect(() => {
+    if (hasInitialItems) return;
     let active = true;
     fetch("/api/admin/custom-conversions", { headers: { accept: "application/json" } })
       .then(async (response) => {
@@ -66,7 +73,7 @@ export default function CustomConversionsClient() {
       })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, []);
+  }, [hasInitialItems]);
 
   useEffect(() => {
     if (!dialogOpen) return;

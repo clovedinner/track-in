@@ -4,6 +4,7 @@ import { prisma } from "@/lib/database/prisma";
 import { parseDateInTimezone } from "@/lib/timezone";
 import { getCampaignDailyMetrics, getOverviewMetrics, type DashboardFilters, type DailyMetric, type OverviewMetrics } from "@/lib/metrics/queries";
 import { getCustomConversionCounts, includedCustomConversionColumns, type CustomConversionColumn } from "@/lib/admin/custom-conversion-metrics";
+import type { CampaignSetupInput } from "@/lib/setup/campaign-setup";
 
 export type CampaignListSort = "name" | "createdAt" | "clicks" | "conversions";
 
@@ -13,6 +14,8 @@ export type CampaignListFilters = {
   status?: CampaignStatus;
   sort?: CampaignListSort;
   direction?: "asc" | "desc";
+  from?: Date;
+  to?: Date;
 };
 
 export type CampaignListRow = {
@@ -46,6 +49,7 @@ export type CampaignDetail = {
     defaultCurrency: string;
     trafficSourceName: string | null;
   };
+  setupCampaign?: CampaignSetupInput;
   metrics: OverviewMetrics;
   dailyMetrics: DailyMetric[];
   recentClicks: Array<{
@@ -128,7 +132,6 @@ export async function getCampaignListView(filters: CampaignListFilters) {
         allowedTrackingParameters: true,
         createdAt: true,
         trafficSource: { select: { name: true } },
-        _count: { select: { clicks: true } },
       },
     }),
     filters.ownerId
@@ -138,28 +141,59 @@ export async function getCampaignListView(filters: CampaignListFilters) {
 
   if (campaignRows.length === 0) return { rows: [], customConversions };
 
-  type ConversionTotal = { campaignId: string; eventType: string; count: bigint; revenueMinor: string };
-  const totals = await prisma.$queryRaw<ConversionTotal[]>`
-    SELECT clicks.campaign_id AS "campaignId", conversions.event_type AS "eventType",
-           COUNT(*) AS count, SUM(conversions.value_minor)::text AS "revenueMinor"
+  type CampaignActivityRow = { campaignId: string; eventType: string | null; count: bigint; revenueMinor: string };
+  const clickConditions: Prisma.Sql[] = [
+    Prisma.sql`clicks.campaign_id IN (${Prisma.join(campaignRows.map(({ id }) => Prisma.sql`${id}::uuid`))})`,
+  ];
+  if (filters.from) clickConditions.push(Prisma.sql`clicks.clicked_at >= ${filters.from}`);
+  if (filters.to) clickConditions.push(Prisma.sql`clicks.clicked_at < ${filters.to}`);
+
+  const conversionConditions: Prisma.Sql[] = [
+    Prisma.sql`clicks.campaign_id IN (${Prisma.join(campaignRows.map(({ id }) => Prisma.sql`${id}::uuid`))})`,
+  ];
+  if (filters.from) conversionConditions.push(Prisma.sql`conversions.occurred_at >= ${filters.from}`);
+  if (filters.to) conversionConditions.push(Prisma.sql`conversions.occurred_at < ${filters.to}`);
+
+  const activity = await prisma.$queryRaw<CampaignActivityRow[]>`
+    SELECT clicks.campaign_id AS "campaignId",
+           NULL::text AS "eventType",
+           COUNT(*) AS count,
+           '0'::text AS "revenueMinor"
+    FROM clicks
+    WHERE ${Prisma.join(clickConditions, " AND ")}
+    GROUP BY clicks.campaign_id
+    UNION ALL
+    SELECT clicks.campaign_id AS "campaignId",
+           conversions.event_type AS "eventType",
+           COUNT(*) AS count,
+           COALESCE(SUM(conversions.value_minor), 0)::text AS "revenueMinor"
     FROM conversions
     JOIN clicks ON clicks.id = conversions.click_record_id
-    WHERE clicks.campaign_id IN (${Prisma.join(campaignRows.map(({ id }) => Prisma.sql`${id}::uuid`))})
+    WHERE ${Prisma.join(conversionConditions, " AND ")}
     GROUP BY clicks.campaign_id, conversions.event_type
   `;
-  const totalsByCampaign = new Map<string, ConversionTotal[]>();
-  for (const total of totals) {
-    const campaignTotals = totalsByCampaign.get(total.campaignId);
-    if (campaignTotals) campaignTotals.push(total);
-    else totalsByCampaign.set(total.campaignId, [total]);
+
+  type CampaignConversionTotal = { eventType: string; count: number; revenueMinor: string };
+  const clicksByCampaign = new Map<string, number>();
+  const totalsByCampaign = new Map<string, CampaignConversionTotal[]>();
+  for (const row of activity) {
+    if (row.eventType === null) {
+      clicksByCampaign.set(row.campaignId, bigintToNumber(row.count));
+      continue;
+    }
+    const entry: CampaignConversionTotal = {
+      eventType: row.eventType,
+      count: bigintToNumber(row.count),
+      revenueMinor: row.revenueMinor,
+    };
+    const campaignTotals = totalsByCampaign.get(row.campaignId);
+    if (campaignTotals) campaignTotals.push(entry);
+    else totalsByCampaign.set(row.campaignId, [entry]);
   }
   const columns = includedCustomConversionColumns(customConversions);
 
   const rows = campaignRows.map((campaign) => {
-    const conversions = (totalsByCampaign.get(campaign.id) ?? []).map((total) => ({
-      ...total,
-      count: bigintToNumber(total.count),
-    }));
+    const conversions = totalsByCampaign.get(campaign.id) ?? [];
     return {
       id: campaign.id,
       slug: campaign.slug,
@@ -173,7 +207,7 @@ export async function getCampaignListView(filters: CampaignListFilters) {
       allowedTrackingParameters: campaign.allowedTrackingParameters,
       trafficSourceName: campaign.trafficSource?.name ?? null,
       createdAt: campaign.createdAt,
-      clicks: campaign._count.clicks,
+      clicks: clicksByCampaign.get(campaign.id) ?? 0,
       conversions: conversions.reduce((total, conversion) => total + conversion.count, 0),
       revenueMinor: bigintToNumber(conversions.reduce((total, conversion) => total + BigInt(conversion.revenueMinor), BigInt(0))),
       registrations: conversions.reduce((total, conversion) => total + (conversion.eventType.toLowerCase() === "registration" ? conversion.count : 0), 0),
@@ -197,6 +231,7 @@ function detailDateFilters(params: URLSearchParams, timezone: string): Dashboard
     from: parseDateInTimezone(fromValue ?? undefined, timezone),
     to: parseDateInTimezone(toValue ?? undefined, timezone, true),
     eventType: params.get("eventType")?.trim().slice(0, 100) || undefined,
+    timezone,
   };
 }
 
@@ -207,7 +242,7 @@ export function campaignDetailFilters(params: URLSearchParams, timezone: string)
 export async function getCampaignDetail(
   campaignId: string,
   filters: DashboardFilters = {},
-  options: { visitsPage?: number; visitsPageSize?: number } = {},
+  options: { visitsPage?: number; visitsPageSize?: number; includeSetup?: boolean } = {},
 ): Promise<CampaignDetail | null> {
   const campaign = await prisma.campaign.findUnique({
     where: { id: campaignId, ...(filters.ownerId ? { ownerId: filters.ownerId } : {}) },
@@ -216,9 +251,12 @@ export async function getCampaignDetail(
       slug: true,
       name: true,
       status: true,
+      trackingMode: true,
       destinationUrl: true,
+      offerId: true,
       defaultCurrency: true,
-      trafficSource: { select: { name: true } },
+      allowedTrackingParameters: true,
+      trafficSource: { select: { name: true, type: true, enabled: true, configuration: true } },
     },
   });
   if (!campaign) return null;
@@ -227,12 +265,19 @@ export async function getCampaignDetail(
   const requestedPage = Math.max(1, Math.floor(options.visitsPage ?? 1));
   const clickWhere: Prisma.ClickWhereInput = {
     campaignId,
+    ...(filters.trafficSourceId ? { trafficSourceId: filters.trafficSourceId } : {}),
     clickedAt: filters.from || filters.to ? { ...(filters.from ? { gte: filters.from } : {}), ...(filters.to ? { lt: filters.to } : {}) } : undefined,
   };
-  const [metrics, dailyMetrics, totalVisits, recentConversions, deliveryFailures] = await Promise.all([
+  const [metrics, dailyMetrics, initialRecentClicks, recentConversions, deliveryFailures] = await Promise.all([
     getOverviewMetrics({ ...filters, campaignId }),
     getCampaignDailyMetrics(campaignId, filters),
-    prisma.click.count({ where: clickWhere }),
+    prisma.click.findMany({
+      where: clickWhere,
+      orderBy: [{ clickedAt: "desc" }, { id: "desc" }],
+      skip: (requestedPage - 1) * pageSize,
+      take: pageSize,
+      select: { clickId: true, clickedAt: true, destinationUrl: true, trackingTokens: true },
+    }),
     prisma.conversion.findMany({
       where: { click: { campaignId }, ...(filters.eventType ? { eventType: filters.eventType } : {}), occurredAt: filters.from || filters.to ? { ...(filters.from ? { gte: filters.from } : {}), ...(filters.to ? { lt: filters.to } : {}) } : undefined },
       orderBy: { receivedAt: "desc" },
@@ -247,18 +292,51 @@ export async function getCampaignDetail(
     }),
   ]);
 
+  const totalVisits = metrics.clicks;
   const pageCount = Math.max(1, Math.ceil(totalVisits / pageSize));
   const page = Math.min(requestedPage, pageCount);
-  const recentClicks = await prisma.click.findMany({
-    where: clickWhere,
-    orderBy: [{ clickedAt: "desc" }, { id: "desc" }],
-    skip: (page - 1) * pageSize,
-    take: pageSize,
-    select: { clickId: true, clickedAt: true, destinationUrl: true, trackingTokens: true },
-  });
+  const recentClicks = totalVisits === 0
+    ? []
+    : requestedPage > pageCount
+      ? await prisma.click.findMany({
+          where: clickWhere,
+          orderBy: [{ clickedAt: "desc" }, { id: "desc" }],
+          skip: (page - 1) * pageSize,
+          take: pageSize,
+          select: { clickId: true, clickedAt: true, destinationUrl: true, trackingTokens: true },
+        })
+      : initialRecentClicks;
+
+  const setupCampaign: CampaignSetupInput = {
+    id: campaign.id,
+    slug: campaign.slug,
+    name: campaign.name,
+    status: campaign.status,
+    trackingMode: campaign.trackingMode,
+    destinationUrl: campaign.destinationUrl,
+    offerId: campaign.offerId,
+    defaultCurrency: campaign.defaultCurrency,
+    allowedTrackingParameters: campaign.allowedTrackingParameters,
+    trafficSource: campaign.trafficSource
+      ? {
+          type: campaign.trafficSource.type,
+          enabled: campaign.trafficSource.enabled,
+          configuration: campaign.trafficSource.configuration,
+        }
+      : null,
+  };
 
   return {
-    campaign: { ...campaign, trafficSourceName: campaign.trafficSource?.name ?? null },
+    campaign: {
+      id: campaign.id,
+      slug: campaign.slug,
+      name: campaign.name,
+      status: campaign.status,
+      destinationUrl: campaign.destinationUrl,
+      defaultCurrency: campaign.defaultCurrency,
+      trafficSourceName: campaign.trafficSource?.name ?? null,
+    },
+    ...(options.includeSetup ? { setupCampaign } : {}),
     metrics,
     dailyMetrics,
     recentClicks,

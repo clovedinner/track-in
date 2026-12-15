@@ -3,18 +3,25 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import type { CustomConversionColumn } from "@/lib/admin/custom-conversion-metrics";
 
-type Offer = { id: string; name: string; offerUrl: string | null; visits: number; conversions: number; errors: number; customConversionCounts: Record<string, number> };
+type Offer = { id: string; name: string; offerUrl: string | null; createdAt?: string; visits: number; conversions: number; errors: number; customConversionCounts: Record<string, number> };
+type OffersClientProps = {
+  initialOffers?: Offer[];
+  initialCustomConversions?: CustomConversionColumn[];
+  queryString?: string;
+};
 const field = "mt-2 block w-full border-2 border-[#121212] bg-white px-3 py-2.5 text-sm text-[#121212] outline-none transition focus:border-[#1040C0] focus:ring-2 focus:ring-[#1040C0]/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1040C0]";
 const label = "text-xs font-semibold text-[#3e4855]";
 const tokenTemplates = ["{clickid}", "{campaign.id}", "{externalid}", "{var1}", "{traffic.source.id}", "{offer.id}", "{flow.id}"];
 function compactUrl(url: string | null) { return url ? url.replace(/^https?:\/\//, "").replace(/\/$/, "") : "Not configured"; }
 
-export default function OffersClient() {
-  const [offers, setOffers] = useState<Offer[]>([]);
-  const [customConversions, setCustomConversions] = useState<CustomConversionColumn[]>([]);
+export default function OffersClient({ initialOffers, initialCustomConversions, queryString }: OffersClientProps = {}) {
+  const hasInitialData = initialOffers !== undefined;
+  const offersUrl = queryString ? `/api/admin/offers?${queryString}` : "/api/admin/offers";
+  const [offers, setOffers] = useState<Offer[]>(initialOffers ?? []);
+  const [customConversions, setCustomConversions] = useState<CustomConversionColumn[]>(initialCustomConversions ?? []);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!hasInitialData);
   const [open, setOpen] = useState(false);
   const [selectedOfferId, setSelectedOfferId] = useState<string | null>(null);
   const [editingOffer, setEditingOffer] = useState<Offer | null>(null);
@@ -24,7 +31,7 @@ export default function OffersClient() {
   async function load() {
     setLoading(true);
     try {
-      const response = await fetch("/api/admin/offers", { headers: { accept: "application/json" } });
+      const response = await fetch(offersUrl, { headers: { accept: "application/json" } });
       const body = await response.json() as { offers?: Offer[]; customConversions?: CustomConversionColumn[]; error?: { message?: string } };
       if (!response.ok) throw new Error(body.error?.message ?? "Offers could not be loaded.");
       setOffers(body.offers ?? []);
@@ -32,7 +39,12 @@ export default function OffersClient() {
     } catch (loadError) { setError(loadError instanceof Error ? loadError.message : "Offers could not be loaded."); }
     finally { setLoading(false); }
   }
-  useEffect(() => { let cancelled = false; fetch("/api/admin/offers", { headers: { accept: "application/json" } }).then(async (response) => { const body = await response.json() as { offers?: Offer[]; customConversions?: CustomConversionColumn[]; error?: { message?: string } }; if (!response.ok) throw new Error(body.error?.message ?? "Offers could not be loaded."); if (!cancelled) { setOffers(body.offers ?? []); setCustomConversions(body.customConversions ?? []); } }).catch((loadError: unknown) => { if (!cancelled) setError(loadError instanceof Error ? loadError.message : "Offers could not be loaded."); }).finally(() => { if (!cancelled) setLoading(false); }); return () => { cancelled = true; }; }, []);
+  useEffect(() => {
+    if (hasInitialData) return;
+    let cancelled = false;
+    fetch(offersUrl, { headers: { accept: "application/json" } }).then(async (response) => { const body = await response.json() as { offers?: Offer[]; customConversions?: CustomConversionColumn[]; error?: { message?: string } }; if (!response.ok) throw new Error(body.error?.message ?? "Offers could not be loaded."); if (!cancelled) { setOffers(body.offers ?? []); setCustomConversions(body.customConversions ?? []); } }).catch((loadError: unknown) => { if (!cancelled) setError(loadError instanceof Error ? loadError.message : "Offers could not be loaded."); }).finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [hasInitialData, offersUrl]);
   function insertToken(token: string) { const input = urlRef.current; if (!input) return; const start = input.selectionStart ?? input.value.length; const end = input.selectionEnd ?? start; input.value = `${input.value.slice(0, start)}${token}${input.value.slice(end)}`; input.focus(); const cursor = start + token.length; input.setSelectionRange(cursor, cursor); }
   async function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); const formElement = event.currentTarget; setSaving(true); setError(null); const form = new FormData(event.currentTarget); try { const response = await fetch(editingOffer ? `/api/admin/offers/${editingOffer.id}` : "/api/admin/offers", { method: editingOffer ? "PATCH" : "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ name: form.get("name"), offerUrl: form.get("offerUrl") }) }); const body = await response.json() as { error?: { message?: string } }; if (!response.ok) throw new Error(body.error?.message ?? "Unable to save offer."); formElement.reset(); setOpen(false); setEditingOffer(null); await load(); } catch (submitError) { setError(submitError instanceof Error ? submitError.message : "Unable to save offer."); } finally { setSaving(false); } }
   const selectedOffer = offers.find((offer) => offer.id === selectedOfferId) ?? null;
