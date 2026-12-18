@@ -115,6 +115,52 @@ describe("dashboard metric queries", () => {
     expect(sql.values).toEqual(expect.arrayContaining(["Asia/Jakarta", "campaign-1", from, to, "owner-1", "ftd"]));
   });
 
+  it("short-circuits overview queries when campaignIds scope is empty or mismatched", async () => {
+    const clickCount = vi.fn();
+    const aggregate = vi.fn();
+    const queryRaw = vi.fn();
+    const db = mockDb({ click: { count: clickCount }, conversion: { aggregate }, $queryRaw: queryRaw });
+
+    await expect(getOverviewMetrics({ ownerId: "owner-1", campaignIds: [] }, db)).resolves.toMatchObject({
+      clicks: 0,
+      conversions: 0,
+      revenueMinor: 0,
+      conversionRate: null,
+      pendingDeliveries: 0,
+      retryingDeliveries: 0,
+      permanentlyFailedDeliveries: 0,
+    });
+    await expect(getOverviewMetrics({ ownerId: "owner-1", campaignIds: ["campaign-1"], campaignId: "campaign-other" }, db)).resolves.toMatchObject({
+      clicks: 0,
+      conversions: 0,
+    });
+
+    expect(clickCount).not.toHaveBeenCalled();
+    expect(aggregate).not.toHaveBeenCalled();
+    expect(queryRaw).not.toHaveBeenCalled();
+  });
+
+  it("scopes overview queries directly by campaignIds without joining campaigns", async () => {
+    const clickCount = vi.fn().mockResolvedValue(5);
+    const aggregate = vi.fn().mockResolvedValue({ _count: { _all: 1 }, _sum: { valueMinor: BigInt("1000") } });
+    const queryRaw = vi.fn().mockResolvedValue([{ status: "pending", count: BigInt(1) }]);
+    const db = mockDb({ click: { count: clickCount }, conversion: { aggregate }, $queryRaw: queryRaw });
+
+    await expect(getOverviewMetrics({ ownerId: "owner-1", campaignIds: ["c1", "c2"] }, db)).resolves.toMatchObject({
+      clicks: 5,
+      conversions: 1,
+      revenueMinor: 1000,
+      pendingDeliveries: 1,
+    });
+
+    expect(clickCount).toHaveBeenCalledWith({
+      where: { clickedAt: undefined, campaignId: { in: ["c1", "c2"] } },
+    });
+    const sql = queryRaw.mock.calls[0][0] as Prisma.Sql;
+    expect(sql.strings.join(" ")).not.toContain("JOIN campaigns");
+    expect(sql.values).toEqual(["c1", "c2"]);
+  });
+
   it("defaults invalid or missing campaign daily timezone to UTC", async () => {
     const queryRaw = vi.fn().mockResolvedValue([]);
     const db = mockDb({ $queryRaw: queryRaw });

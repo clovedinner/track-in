@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import AdminNavigation from "@/app/admin/admin-navigation";
 import { requireCurrentUser } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/database/prisma";
 import { formatDateInTimezone } from "@/lib/timezone";
@@ -19,10 +18,8 @@ export default async function ProfilePage() {
   const periodEnd = subscription?.currentPeriodEnd ? formatDateInTimezone(subscription.currentPeriodEnd, user.timezone, false) : "Never";
   const nextInvoice = subscription?.nextInvoiceAt ? formatDateInTimezone(subscription.nextInvoiceAt, user.timezone, false) : "-";
   return (
-    <main className="min-h-screen bg-[#F0F0F0] text-[#121212]">
-      <AdminNavigation pathname="/admin/profile" />
-      <div className="mx-auto max-w-5xl px-5 py-8 sm:px-8 lg:px-12 lg:py-12">
-        <header className="border-b-2 border-[#121212] pb-8">
+    <main className="mx-auto max-w-5xl px-5 py-8 sm:px-8 lg:px-12 lg:py-12">
+      <header className="border-b-2 border-[#121212] pb-8">
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#D02020]">Trakio / account</p>
           <h1 className="mt-3 text-4xl font-black tracking-[-0.05em] sm:text-6xl">Your profile.</h1>
           <p className="mt-4 max-w-2xl text-sm leading-6 text-[#121212]">
@@ -76,8 +73,7 @@ export default async function ProfilePage() {
             </div>
           </section>
         </div>
-        <ApiKeyManager />
-      </div>
+      <ApiKeyManager />
     </main>
   );
 }

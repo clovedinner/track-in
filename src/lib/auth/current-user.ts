@@ -3,13 +3,19 @@ import { cache } from "react";
 
 import { prisma } from "@/lib/database/prisma";
 import { sessionCookieName, verifySessionToken } from "@/lib/auth/session";
+import { getCachedSessionUser } from "@/lib/auth/user-cache";
 import { getApiKeyPrincipal } from "@/lib/api/v1-context";
 
 const getSessionUser = cache(async () => {
   const cookieStore = await cookies();
   const session = await verifySessionToken(cookieStore.get(sessionCookieName())?.value);
   if (!session) return null;
-  return prisma.user.findUnique({ where: { id: session.userId }, select: { id: true, email: true, createdAt: true, accountStatus: true, timezone: true } });
+  return getCachedSessionUser(session.userId, () =>
+    prisma.user.findUnique({
+      where: { id: session.userId },
+      select: { id: true, email: true, createdAt: true, accountStatus: true, timezone: true },
+    }),
+  );
 });
 
 export async function getCurrentUser() {

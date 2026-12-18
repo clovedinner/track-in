@@ -3,6 +3,9 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   experimental: {
     agentUpgrade: "security",
+    staleTimes: {
+      dynamic: 30,
+    },
   },
   async headers() {
     const headers = [

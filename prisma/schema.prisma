@@ -316,7 +316,6 @@ model Click {
 
   @@index([campaignId, clickedAt(sort: Desc)])
   @@index([trafficSourceId, clickedAt(sort: Desc)])
-  @@index([clickedAt(sort: Desc)], map: "clicks_clicked_at_idx")
   @@index([campaignId, clickedAt(sort: Desc), id(sort: Desc)], map: "clicks_campaign_clicked_at_id_idx")
   @@map("clicks")
 }

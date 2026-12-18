@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 
-import AdminNavigation from "@/app/admin/admin-navigation";
 import { MAX_CUSTOM_CONVERSIONS } from "@/lib/admin/custom-conversions";
 import { requireCurrentUser } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/database/prisma";
@@ -32,5 +31,9 @@ export default async function CustomConversionsPage() {
     updatedAt: row.updatedAt.toISOString(),
   }));
 
-  return <main className="min-h-screen bg-[#F0F0F0] text-[#121212]"><AdminNavigation pathname="/admin/custom-conversions" /><div className="mx-auto max-w-7xl px-5 py-8 sm:px-8 lg:px-12 lg:py-12"><CustomConversionsClient initialItems={initialItems} initialLimit={MAX_CUSTOM_CONVERSIONS} /></div></main>;
+  return (
+    <main className="mx-auto max-w-[1440px] px-5 py-8 sm:px-8 lg:px-10 lg:py-10">
+      <CustomConversionsClient initialItems={initialItems} initialLimit={MAX_CUSTOM_CONVERSIONS} />
+    </main>
+  );
 }

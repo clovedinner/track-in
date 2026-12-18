@@ -4,6 +4,7 @@ import { calculateDashboardMetrics, type DashboardMetrics } from "./formulas";
 
 export type DashboardFilters = {
   ownerId?: string;
+  campaignIds?: string[];
   from?: Date;
   to?: Date;
   campaignId?: string;
@@ -47,12 +48,30 @@ function dateWhere(from?: Date, to?: Date): Prisma.DateTimeFilter | undefined {
   return { ...(from ? { gte: from } : {}), ...(to ? { lt: to } : {}) };
 }
 
+function hasEmptyCampaignScope(filters: DashboardFilters): boolean {
+  if (filters.campaignIds === undefined) return false;
+  if (filters.campaignIds.length === 0) return true;
+  if (filters.campaignId && !filters.campaignIds.includes(filters.campaignId)) return true;
+  return false;
+}
+
+function scopedClickFilter(filters: DashboardFilters): Prisma.ClickWhereInput {
+  const campaignScope: Prisma.ClickWhereInput = filters.campaignIds !== undefined
+    ? (filters.campaignId ? { campaignId: filters.campaignId } : { campaignId: { in: filters.campaignIds } })
+    : {
+        ...(filters.campaignId ? { campaignId: filters.campaignId } : {}),
+        ...(filters.ownerId ? { campaign: { ownerId: filters.ownerId } } : {}),
+      };
+  return {
+    ...campaignScope,
+    ...(filters.trafficSourceId ? { trafficSourceId: filters.trafficSourceId } : {}),
+  };
+}
+
 function clickWhere(filters: DashboardFilters): Prisma.ClickWhereInput {
   return {
     clickedAt: dateWhere(filters.from, filters.to),
-    ...(filters.campaignId ? { campaignId: filters.campaignId } : {}),
-    ...(filters.trafficSourceId ? { trafficSourceId: filters.trafficSourceId } : {}),
-    ...(filters.ownerId ? { campaign: { ownerId: filters.ownerId } } : {}),
+    ...scopedClickFilter(filters),
   };
 }
 
@@ -60,11 +79,7 @@ function conversionWhere(filters: DashboardFilters): Prisma.ConversionWhereInput
   return {
     occurredAt: dateWhere(filters.from, filters.to),
     ...(filters.eventType ? { eventType: filters.eventType } : {}),
-    click: {
-      ...(filters.campaignId ? { campaignId: filters.campaignId } : {}),
-      ...(filters.trafficSourceId ? { trafficSourceId: filters.trafficSourceId } : {}),
-      ...(filters.ownerId ? { campaign: { ownerId: filters.ownerId } } : {}),
-    },
+    click: scopedClickFilter(filters),
   };
 }
 
@@ -89,11 +104,18 @@ function buildDeliveryStatusQuery(filters: DashboardFilters): Prisma.Sql {
   ];
   if (filters.from) conditions.push(Prisma.sql`conv.occurred_at >= ${filters.from}`);
   if (filters.to) conditions.push(Prisma.sql`conv.occurred_at < ${filters.to}`);
-  if (filters.campaignId) conditions.push(Prisma.sql`cl.campaign_id = ${filters.campaignId}::uuid`);
+  if (filters.campaignId) {
+    conditions.push(Prisma.sql`cl.campaign_id = ${filters.campaignId}::uuid`);
+  } else if (filters.campaignIds && filters.campaignIds.length > 0) {
+    conditions.push(
+      Prisma.sql`cl.campaign_id IN (${Prisma.join(filters.campaignIds.map((id) => Prisma.sql`${id}::uuid`))})`,
+    );
+  }
   if (filters.trafficSourceId) conditions.push(Prisma.sql`cl.traffic_source_id = ${filters.trafficSourceId}::uuid`);
-  if (filters.ownerId) conditions.push(Prisma.sql`ca.owner_id = ${filters.ownerId}::uuid`);
+  const needsOwnerJoin = Boolean(filters.ownerId && !filters.campaignIds);
+  if (needsOwnerJoin) conditions.push(Prisma.sql`ca.owner_id = ${filters.ownerId}::uuid`);
 
-  const joinCampaign = filters.ownerId
+  const joinCampaign = needsOwnerJoin
     ? Prisma.sql`JOIN campaigns ca ON ca.id = cl.campaign_id`
     : Prisma.empty;
 
@@ -166,6 +188,15 @@ export async function getOverviewMetrics(
   filters: DashboardFilters = {},
   db?: DashboardDb,
 ): Promise<OverviewMetrics> {
+  if (hasEmptyCampaignScope(filters)) {
+    return {
+      ...calculateDashboardMetrics({ clicks: 0, conversions: 0, revenueMinor: 0 }),
+      pendingDeliveries: 0,
+      retryingDeliveries: 0,
+      permanentlyFailedDeliveries: 0,
+    };
+  }
+
   const database = db ?? (await import("@/lib/database/prisma")).prisma;
   const clickFilter = clickWhere(filters);
   const conversionFilter = conversionWhere(filters);
@@ -201,11 +232,7 @@ export async function getOverviewMetrics(
 
   const deliveryConversionFilter = {
     occurredAt: dateWhere(filters.from, filters.to),
-    click: {
-      ...(filters.campaignId ? { campaignId: filters.campaignId } : {}),
-      ...(filters.trafficSourceId ? { trafficSourceId: filters.trafficSourceId } : {}),
-      ...(filters.ownerId ? { campaign: { ownerId: filters.ownerId } } : {}),
-    },
+    click: scopedClickFilter(filters),
   };
   const [clicks, conversionAggregate, pendingDeliveries, retryingDeliveries, permanentlyFailedDeliveries] =
     await Promise.all([

@@ -1,6 +1,7 @@
 import { createHash, createHmac, timingSafeEqual, randomUUID } from "node:crypto";
 
 import { prisma } from "@/lib/database/prisma";
+import { invalidateUserCache } from "@/lib/auth/user-cache";
 import { MAX_INVOICE_REFERENCE_ATOMIC, TRON_PAYMENT_PROVIDER, toUsdtAtomicFromCents } from "@/lib/billing/tron";
 import { canUseBillingTestMode } from "@/lib/billing/test-access";
 import { queueInvoiceEmail } from "@/lib/email/outbox";
@@ -414,7 +415,8 @@ function parseDate(value: string | null | undefined, fallback: Date | null): Dat
 }
 
 export async function processBillingWebhook(provider: string, input: WebhookInput, payloadHash: string) {
-  return prisma.$transaction(async (transaction) => {
+  let activatedUserId: string | null = null;
+  const result = await prisma.$transaction(async (transaction) => {
     const existingEvent = await transaction.billingEvent.findUnique({ where: { provider_eventId: { provider, eventId: input.eventId } } });
     if (existingEvent) return { status: "duplicate" as const, eventId: existingEvent.eventId };
 
@@ -444,6 +446,7 @@ export async function processBillingWebhook(provider: string, input: WebhookInpu
 
       await transaction.billingPayment.update({ where: { id: payment.id }, data: { status: "confirmed", subscriptionId: subscription.id, paymentAmountAtomic: payment.isTest ? null : undefined, providerTransactionId: input.providerTransactionId, transactionHash: input.transactionHash, receivedAt: now, confirmedAt: now, failureReason: null } });
       await transaction.user.update({ where: { id: payment.userId }, data: { accountStatus: "active" } });
+      activatedUserId = payment.userId;
       await transaction.billingEvent.update({ where: { id: event.id }, data: { status: "processed", processedAt: now } });
       return { status: "accepted" as const, eventId: event.eventId, accountStatus: "active" as const };
     }
@@ -453,6 +456,8 @@ export async function processBillingWebhook(provider: string, input: WebhookInpu
     await transaction.billingEvent.update({ where: { id: event.id }, data: { status: "processed", processedAt: now } });
     return { status: "accepted" as const, eventId: event.eventId, paymentStatus };
   });
+  if (activatedUserId) invalidateUserCache(activatedUserId);
+  return result;
 }
 
 export class BillingWebhookError extends Error {

@@ -106,72 +106,129 @@ function bigintToNumber(value: bigint): number {
   return numberValue;
 }
 
+function toDate(value: Date | string): Date {
+  return value instanceof Date ? value : new Date(value);
+}
+
+function escapeLikePattern(value: string): string {
+  return `%${value.replace(/[\\%_]/g, "\\$&")}%`;
+}
+
+function parseConversionPostbacks(value: unknown): Array<{ status: string; lastError: string | null }> {
+  if (!Array.isArray(value)) return [];
+  const rows: Array<{ status: string; lastError: string | null }> = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const record = item as Record<string, unknown>;
+    if (typeof record.status !== "string") continue;
+    rows.push({
+      status: record.status,
+      lastError: typeof record.lastError === "string" ? record.lastError : null,
+    });
+  }
+  return rows;
+}
+
 export async function getCampaignList(filters: CampaignListFilters = {}): Promise<CampaignListRow[]> {
   return (await getCampaignListView(filters)).rows;
 }
 
 export async function getCampaignListView(filters: CampaignListFilters) {
-  const [campaignRows, customConversions] = await Promise.all([
-    prisma.campaign.findMany({
-      where: {
-        ...(filters.ownerId ? { ownerId: filters.ownerId } : {}),
-        ...(filters.status ? { status: filters.status } : {}),
-        ...(filters.search ? { OR: [{ name: { contains: filters.search, mode: "insensitive" } }, { slug: { contains: filters.search, mode: "insensitive" } }] } : {}),
-      },
-      orderBy: filters.sort === "name" ? { name: filters.direction ?? "desc" } : { createdAt: filters.direction ?? "desc" },
-      select: {
-        id: true,
-        slug: true,
-        name: true,
-        status: true,
-        trackingMode: true,
-        destinationUrl: true,
-        trafficSourceId: true,
-        offerId: true,
-        defaultCurrency: true,
-        allowedTrackingParameters: true,
-        createdAt: true,
-        trafficSource: { select: { name: true } },
-      },
-    }),
+  type CampaignSqlRow = {
+    id: string;
+    slug: string;
+    name: string;
+    status: string;
+    trackingMode: string;
+    destinationUrl: string;
+    trafficSourceId: string | null;
+    offerId: string | null;
+    defaultCurrency: string;
+    allowedTrackingParameters: Prisma.JsonValue;
+    createdAt: Date | string;
+    trafficSourceName: string | null;
+  };
+  type CampaignActivityRow = { campaignId: string; eventType: string | null; count: bigint; revenueMinor: string };
+
+  const buildCampaignWhereSql = (): Prisma.Sql => {
+    const conditions: Prisma.Sql[] = [];
+    if (filters.ownerId) conditions.push(Prisma.sql`c.owner_id = ${filters.ownerId}::uuid`);
+    if (filters.status) conditions.push(Prisma.sql`c.status = ${filters.status}::campaign_status`);
+    if (filters.search) {
+      const pattern = escapeLikePattern(filters.search);
+      conditions.push(Prisma.sql`(c.name ILIKE ${pattern} ESCAPE '\\' OR c.slug ILIKE ${pattern} ESCAPE '\\')`);
+    }
+    return conditions.length > 0 ? Prisma.sql`WHERE ${Prisma.join(conditions, " AND ")}` : Prisma.empty;
+  };
+
+  const orderBySql = filters.sort === "name"
+    ? (filters.direction === "asc" ? Prisma.sql`c.name ASC` : Prisma.sql`c.name DESC`)
+    : (filters.direction === "asc" ? Prisma.sql`c.created_at ASC` : Prisma.sql`c.created_at DESC`);
+
+  const clickDateConditions: Prisma.Sql[] = [];
+  if (filters.from) clickDateConditions.push(Prisma.sql`clicks.clicked_at >= ${filters.from}`);
+  if (filters.to) clickDateConditions.push(Prisma.sql`clicks.clicked_at < ${filters.to}`);
+  const clickDateWhereSql = clickDateConditions.length > 0
+    ? Prisma.sql`WHERE ${Prisma.join(clickDateConditions, " AND ")}`
+    : Prisma.empty;
+
+  const conversionDateConditions: Prisma.Sql[] = [];
+  if (filters.from) conversionDateConditions.push(Prisma.sql`conversions.occurred_at >= ${filters.from}`);
+  if (filters.to) conversionDateConditions.push(Prisma.sql`conversions.occurred_at < ${filters.to}`);
+  const conversionDateWhereSql = conversionDateConditions.length > 0
+    ? Prisma.sql`WHERE ${Prisma.join(conversionDateConditions, " AND ")}`
+    : Prisma.empty;
+
+  const [campaignRows, customConversions, activity] = await Promise.all([
+    prisma.$queryRaw<CampaignSqlRow[]>`
+      SELECT c.id,
+             c.slug,
+             c.name,
+             c.status::text AS status,
+             c.tracking_mode::text AS "trackingMode",
+             c.destination_url AS "destinationUrl",
+             c.traffic_source_id AS "trafficSourceId",
+             c.offer_id AS "offerId",
+             c.default_currency AS "defaultCurrency",
+             c.allowed_tracking_parameters AS "allowedTrackingParameters",
+             c.created_at AS "createdAt",
+             ts.name AS "trafficSourceName"
+      FROM campaigns c
+      LEFT JOIN traffic_sources ts ON ts.id = c.traffic_source_id
+      ${buildCampaignWhereSql()}
+      ORDER BY ${orderBySql}
+    `,
     filters.ownerId
       ? prisma.customConversion.findMany({ where: { ownerId: filters.ownerId, includeInConversions: true }, select: { id: true, name: true, eventValues: true, includeInConversions: true } })
       : Promise.resolve([] as CustomConversionColumn[]),
+    prisma.$queryRaw<CampaignActivityRow[]>`
+      WITH target_campaigns AS (
+        SELECT c.id
+        FROM campaigns c
+        ${buildCampaignWhereSql()}
+      )
+      SELECT clicks.campaign_id AS "campaignId",
+             NULL::text AS "eventType",
+             COUNT(*) AS count,
+             '0'::text AS "revenueMinor"
+      FROM target_campaigns tc
+      JOIN clicks ON clicks.campaign_id = tc.id
+      ${clickDateWhereSql}
+      GROUP BY clicks.campaign_id
+      UNION ALL
+      SELECT clicks.campaign_id AS "campaignId",
+             conversions.event_type AS "eventType",
+             COUNT(*) AS count,
+             COALESCE(SUM(conversions.value_minor), 0)::text AS "revenueMinor"
+      FROM target_campaigns tc
+      JOIN clicks ON clicks.campaign_id = tc.id
+      JOIN conversions ON conversions.click_record_id = clicks.id
+      ${conversionDateWhereSql}
+      GROUP BY clicks.campaign_id, conversions.event_type
+    `,
   ]);
 
   if (campaignRows.length === 0) return { rows: [], customConversions };
-
-  type CampaignActivityRow = { campaignId: string; eventType: string | null; count: bigint; revenueMinor: string };
-  const clickConditions: Prisma.Sql[] = [
-    Prisma.sql`clicks.campaign_id IN (${Prisma.join(campaignRows.map(({ id }) => Prisma.sql`${id}::uuid`))})`,
-  ];
-  if (filters.from) clickConditions.push(Prisma.sql`clicks.clicked_at >= ${filters.from}`);
-  if (filters.to) clickConditions.push(Prisma.sql`clicks.clicked_at < ${filters.to}`);
-
-  const conversionConditions: Prisma.Sql[] = [
-    Prisma.sql`clicks.campaign_id IN (${Prisma.join(campaignRows.map(({ id }) => Prisma.sql`${id}::uuid`))})`,
-  ];
-  if (filters.from) conversionConditions.push(Prisma.sql`conversions.occurred_at >= ${filters.from}`);
-  if (filters.to) conversionConditions.push(Prisma.sql`conversions.occurred_at < ${filters.to}`);
-
-  const activity = await prisma.$queryRaw<CampaignActivityRow[]>`
-    SELECT clicks.campaign_id AS "campaignId",
-           NULL::text AS "eventType",
-           COUNT(*) AS count,
-           '0'::text AS "revenueMinor"
-    FROM clicks
-    WHERE ${Prisma.join(clickConditions, " AND ")}
-    GROUP BY clicks.campaign_id
-    UNION ALL
-    SELECT clicks.campaign_id AS "campaignId",
-           conversions.event_type AS "eventType",
-           COUNT(*) AS count,
-           COALESCE(SUM(conversions.value_minor), 0)::text AS "revenueMinor"
-    FROM conversions
-    JOIN clicks ON clicks.id = conversions.click_record_id
-    WHERE ${Prisma.join(conversionConditions, " AND ")}
-    GROUP BY clicks.campaign_id, conversions.event_type
-  `;
 
   type CampaignConversionTotal = { eventType: string; count: number; revenueMinor: string };
   const clicksByCampaign = new Map<string, number>();
@@ -198,15 +255,15 @@ export async function getCampaignListView(filters: CampaignListFilters) {
       id: campaign.id,
       slug: campaign.slug,
       name: campaign.name,
-      status: campaign.status,
+      status: campaign.status as CampaignStatus,
       trackingMode: campaign.trackingMode,
       destinationUrl: campaign.destinationUrl,
       trafficSourceId: campaign.trafficSourceId,
       offerId: campaign.offerId,
       defaultCurrency: campaign.defaultCurrency,
       allowedTrackingParameters: campaign.allowedTrackingParameters,
-      trafficSourceName: campaign.trafficSource?.name ?? null,
-      createdAt: campaign.createdAt,
+      trafficSourceName: campaign.trafficSourceName ?? null,
+      createdAt: toDate(campaign.createdAt),
       clicks: clicksByCampaign.get(campaign.id) ?? 0,
       conversions: conversions.reduce((total, conversion) => total + conversion.count, 0),
       revenueMinor: bigintToNumber(conversions.reduce((total, conversion) => total + BigInt(conversion.revenueMinor), BigInt(0))),
@@ -244,21 +301,64 @@ export async function getCampaignDetail(
   filters: DashboardFilters = {},
   options: { visitsPage?: number; visitsPageSize?: number; includeSetup?: boolean } = {},
 ): Promise<CampaignDetail | null> {
-  const campaign = await prisma.campaign.findUnique({
-    where: { id: campaignId, ...(filters.ownerId ? { ownerId: filters.ownerId } : {}) },
-    select: {
-      id: true,
-      slug: true,
-      name: true,
-      status: true,
-      trackingMode: true,
-      destinationUrl: true,
-      offerId: true,
-      defaultCurrency: true,
-      allowedTrackingParameters: true,
-      trafficSource: { select: { name: true, type: true, enabled: true, configuration: true } },
-    },
-  });
+  type CampaignDetailRow = {
+    id: string;
+    slug: string;
+    name: string;
+    status: string;
+    trackingMode: string;
+    destinationUrl: string;
+    offerId: string | null;
+    defaultCurrency: string;
+    allowedTrackingParameters: Prisma.JsonValue;
+    trafficSourceName: string | null;
+    trafficSourceType: string | null;
+    trafficSourceEnabled: boolean | null;
+    trafficSourceConfiguration: Prisma.JsonValue | null;
+  };
+  type RecentConversionRow = {
+    id: string;
+    eventType: string;
+    eventId: string;
+    occurredAt: Date | string;
+    receivedAt: Date | string;
+    valueMinor: string;
+    currency: string;
+    outboundPostbacks: unknown;
+  };
+  type DeliveryFailureRow = {
+    id: string;
+    status: string;
+    attemptCount: number | bigint;
+    lastError: string | null;
+    updatedAt: Date | string;
+    conversionEventType: string;
+    conversionEventId: string;
+  };
+
+  const campaignConditions: Prisma.Sql[] = [Prisma.sql`c.id = ${campaignId}::uuid`];
+  if (filters.ownerId) campaignConditions.push(Prisma.sql`c.owner_id = ${filters.ownerId}::uuid`);
+
+  const campaignRows = await prisma.$queryRaw<CampaignDetailRow[]>`
+    SELECT c.id,
+           c.slug,
+           c.name,
+           c.status::text AS status,
+           c.tracking_mode::text AS "trackingMode",
+           c.destination_url AS "destinationUrl",
+           c.offer_id AS "offerId",
+           c.default_currency AS "defaultCurrency",
+           c.allowed_tracking_parameters AS "allowedTrackingParameters",
+           ts.name AS "trafficSourceName",
+           ts.type AS "trafficSourceType",
+           ts.enabled AS "trafficSourceEnabled",
+           ts.configuration AS "trafficSourceConfiguration"
+    FROM campaigns c
+    LEFT JOIN traffic_sources ts ON ts.id = c.traffic_source_id
+    WHERE ${Prisma.join(campaignConditions, " AND ")}
+    LIMIT 1
+  `;
+  const campaign = campaignRows[0];
   if (!campaign) return null;
 
   const pageSize = Math.min(100, Math.max(1, Math.floor(options.visitsPageSize ?? 25)));
@@ -268,8 +368,20 @@ export async function getCampaignDetail(
     ...(filters.trafficSourceId ? { trafficSourceId: filters.trafficSourceId } : {}),
     clickedAt: filters.from || filters.to ? { ...(filters.from ? { gte: filters.from } : {}), ...(filters.to ? { lt: filters.to } : {}) } : undefined,
   };
-  const [metrics, dailyMetrics, initialRecentClicks, recentConversions, deliveryFailures] = await Promise.all([
-    getOverviewMetrics({ ...filters, campaignId }),
+
+  const recentConversionConditions: Prisma.Sql[] = [Prisma.sql`cl.campaign_id = ${campaignId}::uuid`];
+  if (filters.eventType) recentConversionConditions.push(Prisma.sql`conv.event_type = ${filters.eventType}`);
+  if (filters.from) recentConversionConditions.push(Prisma.sql`conv.occurred_at >= ${filters.from}`);
+  if (filters.to) recentConversionConditions.push(Prisma.sql`conv.occurred_at < ${filters.to}`);
+
+  const scopedFilters: DashboardFilters = {
+    ...filters,
+    campaignId,
+    campaignIds: [campaignId],
+  };
+
+  const [metrics, dailyMetrics, initialRecentClicks, rawRecentConversions, rawDeliveryFailures] = await Promise.all([
+    getOverviewMetrics(scopedFilters),
     getCampaignDailyMetrics(campaignId, filters),
     prisma.click.findMany({
       where: clickWhere,
@@ -278,19 +390,81 @@ export async function getCampaignDetail(
       take: pageSize,
       select: { clickId: true, clickedAt: true, destinationUrl: true, trackingTokens: true },
     }),
-    prisma.conversion.findMany({
-      where: { click: { campaignId }, ...(filters.eventType ? { eventType: filters.eventType } : {}), occurredAt: filters.from || filters.to ? { ...(filters.from ? { gte: filters.from } : {}), ...(filters.to ? { lt: filters.to } : {}) } : undefined },
-      orderBy: { receivedAt: "desc" },
-      take: 25,
-      select: { id: true, eventType: true, eventId: true, occurredAt: true, receivedAt: true, valueMinor: true, currency: true, outboundPostbacks: { select: { status: true, lastError: true } } },
-    }),
-    prisma.outboundPostback.findMany({
-      where: { status: { in: ["retryable_failed", "permanently_failed"] }, conversion: { click: { campaignId } } },
-      orderBy: { updatedAt: "desc" },
-      take: 25,
-      select: { id: true, status: true, attemptCount: true, lastError: true, updatedAt: true, conversion: { select: { eventType: true, eventId: true } } },
-    }),
+    prisma.$queryRaw<RecentConversionRow[]>`
+      WITH recent_conversions AS (
+        SELECT conv.id,
+               conv.event_type AS "eventType",
+               conv.event_id AS "eventId",
+               conv.occurred_at AS "occurredAt",
+               conv.received_at AS "receivedAt",
+               conv.value_minor::text AS "valueMinor",
+               conv.currency
+        FROM conversions conv
+        JOIN clicks cl ON cl.id = conv.click_record_id
+        WHERE ${Prisma.join(recentConversionConditions, " AND ")}
+        ORDER BY conv.received_at DESC
+        LIMIT 25
+      )
+      SELECT rc.id,
+             rc."eventType",
+             rc."eventId",
+             rc."occurredAt",
+             rc."receivedAt",
+             rc."valueMinor",
+             rc.currency,
+             COALESCE(
+               (
+                 SELECT json_agg(
+                   json_build_object('status', op.status::text, 'lastError', op.last_error)
+                 )
+                 FROM outbound_postbacks op
+                 WHERE op.conversion_id = rc.id
+               ),
+               '[]'::json
+             ) AS "outboundPostbacks"
+      FROM recent_conversions rc
+      ORDER BY rc."receivedAt" DESC
+    `,
+    prisma.$queryRaw<DeliveryFailureRow[]>`
+      SELECT op.id,
+             op.status::text AS status,
+             op.attempt_count AS "attemptCount",
+             op.last_error AS "lastError",
+             op.updated_at AS "updatedAt",
+             conv.event_type AS "conversionEventType",
+             conv.event_id AS "conversionEventId"
+      FROM outbound_postbacks op
+      JOIN conversions conv ON conv.id = op.conversion_id
+      JOIN clicks cl ON cl.id = conv.click_record_id
+      WHERE cl.campaign_id = ${campaignId}::uuid
+        AND op.status IN ('retryable_failed'::outbound_postback_status, 'permanently_failed'::outbound_postback_status)
+      ORDER BY op.updated_at DESC
+      LIMIT 25
+    `,
   ]);
+
+  const recentConversions = rawRecentConversions.map((row) => ({
+    id: row.id,
+    eventType: row.eventType,
+    eventId: row.eventId,
+    occurredAt: toDate(row.occurredAt),
+    receivedAt: toDate(row.receivedAt),
+    valueMinor: BigInt(row.valueMinor),
+    currency: row.currency,
+    outboundPostbacks: parseConversionPostbacks(row.outboundPostbacks),
+  }));
+
+  const deliveryFailures = rawDeliveryFailures.map((row) => ({
+    id: row.id,
+    status: row.status,
+    attemptCount: Number(row.attemptCount),
+    lastError: row.lastError,
+    updatedAt: toDate(row.updatedAt),
+    conversion: {
+      eventType: row.conversionEventType,
+      eventId: row.conversionEventId,
+    },
+  }));
 
   const totalVisits = metrics.clicks;
   const pageCount = Math.max(1, Math.ceil(totalVisits / pageSize));
@@ -317,11 +491,11 @@ export async function getCampaignDetail(
     offerId: campaign.offerId,
     defaultCurrency: campaign.defaultCurrency,
     allowedTrackingParameters: campaign.allowedTrackingParameters,
-    trafficSource: campaign.trafficSource
+    trafficSource: campaign.trafficSourceType !== null && campaign.trafficSourceEnabled !== null
       ? {
-          type: campaign.trafficSource.type,
-          enabled: campaign.trafficSource.enabled,
-          configuration: campaign.trafficSource.configuration,
+          type: campaign.trafficSourceType,
+          enabled: campaign.trafficSourceEnabled,
+          configuration: campaign.trafficSourceConfiguration,
         }
       : null,
   };
@@ -331,10 +505,10 @@ export async function getCampaignDetail(
       id: campaign.id,
       slug: campaign.slug,
       name: campaign.name,
-      status: campaign.status,
+      status: campaign.status as CampaignStatus,
       destinationUrl: campaign.destinationUrl,
       defaultCurrency: campaign.defaultCurrency,
-      trafficSourceName: campaign.trafficSource?.name ?? null,
+      trafficSourceName: campaign.trafficSourceName ?? null,
     },
     ...(options.includeSetup ? { setupCampaign } : {}),
     metrics,

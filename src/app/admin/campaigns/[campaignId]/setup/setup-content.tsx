@@ -1,21 +1,218 @@
-import SetupTestButton from "./setup-test-button";
-import CopyableSnippet from "./copyable-snippet";
+import Link from "next/link";
+
 import { getRuntimeEnvironment } from "@/lib/config/environment";
 import { buildCampaignSetupReport, type CampaignSetupInput } from "@/lib/setup/campaign-setup";
 import { buildCampaignTrackingScript } from "@/lib/setup/campaign-tracking-script";
+import CopyableSnippet from "./copyable-snippet";
+import SetupTestButton from "./setup-test-button";
+
+type ReadinessCheck = {
+  label: string;
+  pass: boolean;
+  subtext?: string;
+  fixHint?: string;
+  fixHref?: string;
+  fixLinkLabel?: string;
+};
+
+function StepCard({
+  step,
+  headingId,
+  title,
+  summary,
+  children,
+}: {
+  step: number;
+  headingId: string;
+  title: string;
+  summary: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section aria-labelledby={headingId} className="border-2 border-[#121212] bg-white p-5 shadow-[4px_4px_0_#121212] sm:p-6">
+      <div className="flex items-start gap-4">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center border-2 border-[#121212] bg-[#F0C020] font-mono text-sm font-black text-[#121212]">
+          {String(step).padStart(2, "0")}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#D02020]">Step {step}</p>
+          <h2 id={headingId} className="mt-1 text-xl font-black tracking-[-0.02em] text-[#121212]">{title}</h2>
+          <p className="mt-1.5 text-sm leading-6 text-[#3e4855]">{summary}</p>
+        </div>
+      </div>
+      <div className="mt-5">{children}</div>
+    </section>
+  );
+}
 
 export default function CampaignSetupContent({ campaign }: { campaign: CampaignSetupInput }) {
   const environment = getRuntimeEnvironment();
   const report = buildCampaignSetupReport(campaign, environment.trackerUrl ?? environment.appUrl ?? "http://localhost:3000");
-  const installScript = buildCampaignTrackingScript(report.trackerBaseUrl);
+  const isDirect = report.trackingMode === "direct";
+  const installScript = isDirect ? buildCampaignTrackingScript(report.trackerBaseUrl) : null;
   const setupEnabled = process.env.TRACK_IN_ALLOW_TEST_SETUP === "1";
-  return <div className="space-y-8 px-5 py-7 sm:px-8">
-    <header className="border-b-2 border-[#121212] pb-6"><p className="font-mono text-sm">{report.campaign.slug}</p><h1 className="mt-2 text-3xl font-black tracking-[-0.05em]">Campaign setup</h1><p className="mt-3 max-w-2xl text-sm leading-6">Install the campaign tracking script on the money site through GTM, then use the tracking URL and conversion tags below.</p></header>
-    <section className="grid gap-px border-2 border-[#121212] bg-[#121212] sm:grid-cols-2 lg:grid-cols-3" aria-label="Setup checks">{Object.entries({ "Active campaign": report.checks.campaignActive, "HTTPS destination": report.checks.destinationHttps, "Provider configured": report.checks.providerConfigured, "Provider enabled": report.checks.providerEnabled, "Token allowlisted": report.checks.providerTokenAllowlisted, "External calls": !report.checks.externalCalls }).map(([label, pass]) => <div key={label} className="bg-white px-4 py-4"><p className="text-xs font-bold uppercase tracking-[0.1em]">{label}</p><p className={`mt-2 text-sm font-bold ${pass ? "text-[#121212]" : "text-[#D02020]"}`}>{pass ? "Ready" : "Needs attention"}</p></div>)}</section>
-    {report.providerError ? <p className="border-2 border-[#D02020] bg-white px-4 py-3 text-sm text-[#D02020]">{report.providerError}</p> : null}
-    {report.trackingMode === "direct" ? <section aria-labelledby="install-heading"><h2 id="install-heading" className="text-2xl font-black">Install campaign tracking script</h2><div className="mt-4 border-2 border-[#121212] bg-[#F0C020] px-4 py-4 text-sm leading-6"><p className="font-bold">Tracker domain</p><code className="mt-1 block break-all text-xs">{report.trackerBaseUrl}/g/.js</code></div><CopyableSnippet value={installScript} /></section> : null}
-    <section aria-labelledby="tracking-url-heading"><h2 id="tracking-url-heading" className="text-xl font-bold">Tracking URL</h2><p className="mt-1 text-xs font-semibold uppercase tracking-[0.12em] text-[#D02020]">Mode: {report.trackingMode}</p><p className="mt-1 text-sm">Use this URL for the configured traffic source. Provider macros are preserved for expansion by the ad platform.</p>{Object.values(report.trackingUrls).map((url) => <CopyableSnippet key={url} value={url} title="Tracking URL" buttonLabel="Copy URL" />)}{Object.keys(report.trackingUrls).length === 0 ? <p className="mt-4 text-sm text-[#D02020]">Add a supported traffic source before generating a tracking URL.</p> : null}</section>
-    <section aria-labelledby="postback-heading"><h2 id="postback-heading" className="text-xl font-bold">GTM conversion tags</h2><p className="mt-1 text-sm">These image URLs send conversion events to the Trakio postback endpoint and contain no credentials.</p>{report.trackingMode === "direct" ? <p className="mt-2 text-xs text-[#3e4855]">Keep the usual Page View flow: run the tracking script when the page URL contains <code>cpid=</code>. For conversion tags on pages such as <code>register-done</code>, use a GTM First-Party Cookie variable named <code>trackin_cid</code> for the postback <code>cid</code> value.</p> : null}{report.gtm.snippets.map((snippet) => <CopyableSnippet key={snippet.eventType} value={snippet.imageUrl} title={`${snippet.label} image URL`} buttonLabel="Copy URL" />)}</section>
-    <SetupTestButton campaignId={campaign.id} enabled={setupEnabled} />
-  </div>;
+
+  const readinessChecks: ReadinessCheck[] = [
+    {
+      label: "Active campaign",
+      pass: report.checks.campaignActive,
+      fixHint: "Activate this campaign so it accepts live clicks.",
+      fixHref: `/admin/campaigns/${campaign.id}`,
+      fixLinkLabel: "Open campaign status →",
+    },
+    {
+      label: "HTTPS destination",
+      pass: report.checks.destinationHttps,
+      fixHint: "Set an https:// offer URL before sending ad traffic.",
+      fixHref: "/admin/offers",
+      fixLinkLabel: "Update offer URL →",
+    },
+    {
+      label: "Provider configured",
+      pass: report.checks.providerConfigured,
+      fixHint: "Attach a valid traffic source with a postback configuration.",
+      fixHref: "/admin/traffic-sources",
+      fixLinkLabel: "Configure traffic source →",
+    },
+    {
+      label: "Provider enabled",
+      pass: report.checks.providerEnabled,
+      fixHint: "Enable the attached traffic source to deliver postbacks.",
+      fixHref: "/admin/traffic-sources",
+      fixLinkLabel: "Manage traffic sources →",
+    },
+    {
+      label: "Token allowlisted",
+      pass: report.checks.providerTokenAllowlisted,
+      fixHint: "Map an external ID parameter on the traffic source so click tokens are preserved.",
+      fixHref: "/admin/traffic-sources",
+      fixLinkLabel: "Edit source parameters →",
+    },
+    {
+      label: "Safe test isolation",
+      pass: !report.checks.externalCalls,
+      subtext: "Test visits never call ad networks",
+    },
+  ];
+
+  const trackingUrlValues = Object.values(report.trackingUrls);
+
+  return (
+    <div className="space-y-8 px-5 py-7 sm:px-8">
+      <header className="border-b-2 border-[#121212] pb-6">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="border-2 border-[#121212] bg-[#F0C020] px-2.5 py-1 text-xs font-bold uppercase tracking-[0.14em] text-[#121212]">
+            {isDirect ? "Direct mode" : "Redirect mode"}
+          </span>
+          <p className="font-mono text-sm text-[#3e4855]">{report.campaign.slug}</p>
+        </div>
+        <h1 className="mt-3 text-3xl font-black tracking-[-0.04em] text-[#121212]">Campaign setup</h1>
+        <p className="mt-3 max-w-2xl text-sm leading-6 text-[#121212]">
+          {isDirect
+            ? "Follow these 4 steps to install the Direct tracking script in GTM, launch your Direct campaign URL, add GTM conversion tags, and verify attribution with a safe test visit."
+            : "Follow these 3 steps to copy your Trakio tracking URL into your ad platform, add GTM conversion tags on thank-you pages, and verify attribution with a safe test visit."}
+        </p>
+      </header>
+
+      <section className="grid gap-px border-2 border-[#121212] bg-[#121212] sm:grid-cols-2 lg:grid-cols-3" aria-label="Setup checks">
+        {readinessChecks.map((check) => (
+          <div key={check.label} className="bg-white px-4 py-4" title={check.subtext}>
+            <p className="text-xs font-bold uppercase tracking-[0.1em] text-[#121212]">{check.label}</p>
+            <p className={`mt-2 text-sm font-bold ${check.pass ? "text-[#121212]" : "text-[#D02020]"}`}>
+              {check.pass ? "Ready" : "Needs attention"}
+            </p>
+            {check.subtext ? (
+              <p className="mt-1 text-xs text-[#3e4855]">{check.subtext}</p>
+            ) : null}
+            {!check.pass && check.fixHint ? (
+              <div className="mt-2 space-y-1">
+                <p className="text-xs leading-5 text-[#3e4855]">{check.fixHint}</p>
+                {check.fixHref && check.fixLinkLabel ? (
+                  <Link href={check.fixHref} className="inline-block text-xs font-bold text-[#1040C0] hover:underline">
+                    {check.fixLinkLabel}
+                  </Link>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ))}
+      </section>
+
+      {report.providerError ? (
+        <p role="alert" className="border-2 border-[#D02020] bg-white px-4 py-3 text-sm font-medium text-[#D02020]">
+          {report.providerError}
+        </p>
+      ) : null}
+
+      <div className="space-y-6">
+        {isDirect && installScript ? (
+          <StepCard
+            step={1}
+            headingId="install-heading"
+            title="Install Direct Tracking Script in GTM"
+            summary="Fire this Custom HTML tag on your landing page whenever the page URL contains cpid= so Trakio records the visit and sets the first-party trackin_cid cookie."
+          >
+            <div className="border-2 border-[#121212] bg-[#F0C020] px-4 py-3 text-sm leading-6">
+              <p className="font-bold text-[#121212]">Tracker script endpoint</p>
+              <code className="mt-1 block break-all text-xs text-[#121212]">{report.trackerBaseUrl}/g/.js</code>
+            </div>
+            <CopyableSnippet value={installScript} title="Custom HTML for GTM (Page View when URL contains cpid=)" buttonLabel="Copy script" />
+          </StepCard>
+        ) : null}
+
+        <StepCard
+          step={isDirect ? 2 : 1}
+          headingId="tracking-url-heading"
+          title={isDirect ? "Copy Direct Campaign URL" : "Copy Tracking URL"}
+          summary={isDirect
+            ? "Paste this Direct URL into your ad platform campaign destination. Provider macros are preserved for expansion by the ad network."
+            : "Paste this tracking URL into your ad platform campaign destination. Trakio records each click and forwards visitors to your offer with cid attached."}
+        >
+          {trackingUrlValues.map((url) => (
+            <CopyableSnippet
+              key={url}
+              value={url}
+              title={isDirect ? "Direct Campaign URL" : "Tracking URL"}
+              buttonLabel="Copy URL"
+            />
+          ))}
+          {trackingUrlValues.length === 0 ? (
+            <div className="border-2 border-[#D02020] bg-[#F0F0F0] p-4 text-sm text-[#D02020]">
+              <p>Add a supported traffic source before generating a tracking URL.</p>
+              <Link href="/admin/traffic-sources" className="mt-2 inline-block font-bold text-[#1040C0] hover:underline">
+                Configure traffic sources →
+              </Link>
+            </div>
+          ) : null}
+        </StepCard>
+
+        <StepCard
+          step={isDirect ? 3 : 2}
+          headingId="postback-heading"
+          title="Add GTM Conversion Tags"
+          summary={isDirect
+            ? "Fire these image URLs on registration and deposit thank-you pages. Map the postback cid parameter to a GTM First-Party Cookie variable named trackin_cid."
+            : "Fire these image URLs on registration and deposit thank-you pages using the cid passed to your money site. They contain no credentials."}
+        >
+          {isDirect ? (
+            <div className="border-2 border-[#121212] bg-[#F0F0F0] px-4 py-3 text-xs leading-5 text-[#121212]">
+              Create a GTM <strong>First-Party Cookie</strong> variable named <code className="font-mono font-bold">trackin_cid</code> and pass it as the <code className="font-mono font-bold">cid</code> query parameter on conversion pages such as <code className="font-mono">register-done</code>.
+            </div>
+          ) : null}
+          {report.gtm.snippets.map((snippet) => (
+            <CopyableSnippet key={snippet.eventType} value={snippet.imageUrl} title={`${snippet.label} image URL`} buttonLabel="Copy URL" />
+          ))}
+        </StepCard>
+
+        <StepCard
+          step={isDirect ? 4 : 3}
+          headingId="verify-test-heading"
+          title="Verify with a Safe Test Visit"
+          summary="Create a marked setup click to confirm your campaign records visits and appends cid cleanly without calling any external ad network."
+        >
+          <SetupTestButton campaignId={campaign.id} enabled={setupEnabled} />
+        </StepCard>
+      </div>
+    </div>
+  );
 }

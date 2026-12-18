@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import AdminNavigation from "@/app/admin/admin-navigation";
+import DateRangeBar from "@/app/admin/components/date-range-bar";
 import OffersClient from "./offers-client";
 import { requireCurrentUser } from "@/lib/auth/current-user";
 import { resolveDateRange } from "@/lib/date-range";
@@ -49,5 +49,23 @@ export default async function OffersPage({
     createdAt: offer.createdAt.toISOString(),
   }));
 
-  return <main className="min-h-screen bg-[#F0F0F0] text-[#121212]"><AdminNavigation pathname="/admin/offers" /><div className="mx-auto max-w-7xl px-5 py-8 sm:px-8 lg:px-12 lg:py-12"><OffersClient key={queryString} initialOffers={initialOffers} initialCustomConversions={customConversions} queryString={queryString} /></div></main>;
+  return (
+    <main className="mx-auto max-w-[1440px] px-5 py-8 sm:px-8 lg:px-10 lg:py-10">
+      <OffersClient
+        key={queryString}
+        initialOffers={initialOffers}
+        initialCustomConversions={customConversions}
+        queryString={queryString}
+        dateRangeBar={
+          <DateRangeBar
+            basePath="/admin/offers"
+            activePreset={dateRange.preset}
+            fromInput={dateRange.fromInput}
+            toInput={dateRange.toInput}
+            timezone={dateRange.timezone}
+          />
+        }
+      />
+    </main>
+  );
 }

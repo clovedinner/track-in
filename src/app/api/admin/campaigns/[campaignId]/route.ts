@@ -22,12 +22,23 @@ export async function PATCH(request: Request, context: Context): Promise<NextRes
   }
   const input = body as Record<string, unknown>;
   const { status } = input;
-  if (status !== undefined && status !== CampaignStatus.active && status !== CampaignStatus.paused) {
-    return apiErrorResponse(new ApiError("invalid_request", 400, "status must be active or paused."), correlationId);
+  const allowedStatuses = new Set<CampaignStatus>([
+    CampaignStatus.active,
+    CampaignStatus.paused,
+    CampaignStatus.archived,
+  ]);
+  if (status !== undefined && (typeof status !== "string" || !allowedStatuses.has(status as CampaignStatus))) {
+    return apiErrorResponse(new ApiError("invalid_request", 400, "status must be active, paused, or archived."), correlationId);
   }
+  const nextStatus = status as CampaignStatus | undefined;
   try {
     const settings = parseCampaignSettingsPatch(input);
-    const data = { ...settings, ...(status !== undefined ? { status } : {}) };
+    const data = {
+      ...settings,
+      ...(nextStatus !== undefined
+        ? { status: nextStatus, archivedAt: nextStatus === CampaignStatus.archived ? new Date() : null }
+        : {}),
+    };
     if (Object.keys(data).length === 0) {
       return apiErrorResponse(new ApiError("invalid_request", 400, "Provide at least one editable campaign field."), correlationId);
     }
@@ -47,10 +58,10 @@ export async function PATCH(request: Request, context: Context): Promise<NextRes
         if (!offer.offerUrl?.startsWith("https://")) throw new ApiError("invalid_request", 400, "Selected offer does not have an HTTPS offer URL.");
         data.destinationUrl = offer.offerUrl;
       }
-      if (status === CampaignStatus.active && (!(data.destinationUrl ?? campaign.destinationUrl).startsWith("https://") || !sourceEnabled)) {
+      if (nextStatus === CampaignStatus.active && (!(data.destinationUrl ?? campaign.destinationUrl).startsWith("https://") || !sourceEnabled)) {
         throw new ApiError("invalid_request", 400, "Campaign needs an HTTPS destination and an enabled traffic source before activation.");
       }
-      const updated = await transaction.campaign.update({ where: { id: campaignId, ownerId: user.id }, data, select: { id: true, status: true } });
+      const updated = await transaction.campaign.update({ where: { id: campaignId, ownerId: user.id }, data, select: { id: true, status: true, archivedAt: true } });
       await transaction.auditEntry.create({ data: {
         action: "campaign.updated",
         entityType: "campaign",

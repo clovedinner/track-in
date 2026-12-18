@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { GENERIC_POSTBACK_TOKENS } from "@/lib/providers/generic";
 
@@ -130,16 +131,19 @@ export default function TrafficSourceForm({ onCreated, source, duplicate = false
       },
     };
     try {
-      const response = await fetch(source && !duplicate ? `/api/admin/traffic-sources/${source.id}` : "/api/admin/traffic-sources", { method: source && !duplicate ? "PUT" : "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ ...body, name: duplicate ? `${body.name} copy` : body.name }) });
+      const isEditing = Boolean(source && !duplicate);
+      const response = await fetch(isEditing && source ? `/api/admin/traffic-sources/${source.id}` : "/api/admin/traffic-sources", { method: isEditing ? "PUT" : "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ ...body, name: duplicate ? `${body.name} copy` : body.name }) });
       const result = await response.json() as { error?: { message?: string } };
-      if (!response.ok) throw new Error(result.error?.message ?? "Unable to create traffic source.");
+      if (!response.ok) throw new Error(result.error?.message ?? (isEditing ? "Unable to update traffic source." : "Unable to create traffic source."));
       setDone(true);
-      formElement.reset();
-      setRows([{ name: "", parameter: "", token: "", enabled: true }, { name: "", parameter: "", token: "", enabled: true }]);
-      setEventPostbacks([]);
+      if (!isEditing) {
+        formElement.reset();
+        setRows([{ name: "", parameter: "", token: "", enabled: true }, { name: "", parameter: "", token: "", enabled: true }]);
+        setEventPostbacks([]);
+      }
       onCreated?.();
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : "Unable to create traffic source.");
+      setError(submitError instanceof Error ? submitError.message : (source && !duplicate ? "Unable to update traffic source." : "Unable to create traffic source."));
     } finally {
       setSubmitting(false);
     }
@@ -156,7 +160,7 @@ export default function TrafficSourceForm({ onCreated, source, duplicate = false
 
   return <form ref={formRef} onSubmit={submit} className="space-y-7" noValidate>
     {error ? <div role="alert" className="border-2 border-[#D02020] bg-[#F0F0F0] px-4 py-3 text-sm text-[#D02020]">{error}</div> : null}
-    {done ? <div role="status" className="border-2 border-[#121212] bg-[#F0C020] px-4 py-3 text-sm text-[#121212]">Traffic source created and ready to attach to a campaign.</div> : null}
+    {done ? <div role="status" className="border-2 border-[#121212] bg-[#F0C020] px-4 py-3 text-sm text-[#121212]">{source && !duplicate ? "Traffic source updated." : "Traffic source created and ready to attach to a campaign."}</div> : null}
     <section><h2 className="text-lg font-semibold text-[#121212]">General</h2><label className={`${labelClass} mt-5 block`}>Name<input required name="name" maxLength={200} defaultValue={source?.name ?? ""} className={`${fieldClass} mt-2`} placeholder="Traffic source name" /></label></section>
     <section>
       <div className="flex items-baseline justify-between gap-4">
@@ -169,12 +173,16 @@ export default function TrafficSourceForm({ onCreated, source, duplicate = false
       <div className="mt-4 overflow-x-auto border-2 border-[#121212]">
         <div className="min-w-[720px]">
           <div className="grid grid-cols-[1.1fr_1.1fr_1.1fr_0.7fr_72px] gap-2 bg-[#E0E0E0] px-3 py-2 text-xs font-semibold text-[#121212]">
-            <span>Variable name</span><span>TS parameter</span><span>TS token</span><span>Trakio token</span><span>State</span>
+            <span>Variable name</span>
+            <span>TS parameter <span className="font-normal text-[#3e4855]">(e.g. clickid)</span></span>
+            <span>TS token <span className="font-normal text-[#3e4855]">(e.g. {"{clickid}"})</span></span>
+            <span>Trakio token</span>
+            <span>State</span>
           </div>
           <div className="grid grid-cols-[1.1fr_1.1fr_1.1fr_0.7fr_72px] items-center gap-2 border-t-2 border-[#121212] px-3 py-3">
             <span className="text-sm font-medium text-[#121212]">External ID</span>
-            <input name="externalIdParameter" className={fieldClass} placeholder="Type parameter" />
-            <input name="externalIdToken" className={fieldClass} placeholder="Type token" />
+            <input name="externalIdParameter" className={fieldClass} placeholder="e.g. clickid" />
+            <input name="externalIdToken" className={fieldClass} placeholder="e.g. {clickid}" />
             <span className="font-mono text-xs text-[#1040C0]">{`{externalid}`}</span>
             <span className="text-xs text-[#121212]">Enabled</span>
           </div>
@@ -187,8 +195,8 @@ export default function TrafficSourceForm({ onCreated, source, duplicate = false
           </div>
           {rows.map((row, index) => <div key={index} className="grid grid-cols-[1.1fr_1.1fr_1.1fr_0.7fr_72px] items-center gap-2 border-t-2 border-[#121212] px-3 py-3">
             <input value={row.name} onChange={(event) => updateRow(index, { name: event.target.value })} className={fieldClass} placeholder={`Variable ${index + 1}`} aria-label={`Variable name ${index + 1}`} />
-            <input value={row.parameter} onChange={(event) => updateRow(index, { parameter: event.target.value })} className={fieldClass} placeholder="Type parameter" aria-label={`Traffic-source parameter ${index + 1}`} />
-            <input value={row.token} onChange={(event) => updateRow(index, { token: event.target.value })} className={fieldClass} placeholder="Type token" aria-label={`Traffic-source token ${index + 1}`} />
+            <input value={row.parameter} onChange={(event) => updateRow(index, { parameter: event.target.value })} className={fieldClass} placeholder={`e.g. sub${index + 1}`} aria-label={`Traffic-source parameter ${index + 1}`} />
+            <input value={row.token} onChange={(event) => updateRow(index, { token: event.target.value })} className={fieldClass} placeholder="e.g. {zoneid}" aria-label={`Traffic-source token ${index + 1}`} />
             <span className="font-mono text-xs text-[#1040C0]">{`{var${index + 1}}`}</span>
             <span className="flex items-center gap-2">
               <button type="button" role="switch" aria-checked={row.enabled} onClick={() => updateRow(index, { enabled: !row.enabled })} className={`relative h-5 w-9 rounded-full transition ${row.enabled ? "bg-[#1040C0]" : "bg-[#121212]"}`}>
@@ -215,7 +223,17 @@ export default function TrafficSourceForm({ onCreated, source, duplicate = false
         <div className="mt-3 flex flex-wrap gap-2" aria-label="Postback token templates">{tokenTemplates.map((token) => <button key={token} type="button" onClick={() => insertToken(token)} className="border-2 border-[#121212] bg-[#E0E0E0] px-2 py-1 text-xs text-[#1040C0] hover:border-[#1040C0] hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1040C0]">{token}</button>)}</div>
       </div> : <div className="mt-4 space-y-4">
         {conversionLoadError ? <div role="alert" className="border-2 border-[#D02020] bg-[#F0F0F0] px-3 py-2 text-sm text-[#D02020]">{conversionLoadError}</div> : null}
-        {customConversions.filter((conversion) => conversion.sendPostbackToTrafficSource).length === 0 && !conversionLoadError ? <p className="border-2 border-[#121212] bg-[#F0C020] px-3 py-2 text-sm">Create a custom conversion and enable “Send postback to traffic source” before adding event postbacks.</p> : null}
+        {customConversions.filter((conversion) => conversion.sendPostbackToTrafficSource).length === 0 && !conversionLoadError ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-2 border-[#121212] bg-[#F0C020] px-4 py-3 text-sm text-[#121212]">
+            <p>Create a custom conversion and enable “Send postback to traffic source” before adding event postbacks.</p>
+            <Link
+              href="/admin/custom-conversions"
+              className="shrink-0 border-2 border-[#121212] bg-white px-3.5 py-2 text-xs font-bold uppercase tracking-[0.08em] text-[#121212] shadow-[2px_2px_0_#121212] hover:bg-[#121212] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1040C0]"
+            >
+              Configure custom conversions →
+            </Link>
+          </div>
+        ) : null}
         {eventPostbacks.map((row, index) => <div key={`${index}-${row.customConversionId}`} className="border-2 border-[#121212] bg-white p-3 sm:p-4">
           <div className="grid gap-3 sm:grid-cols-[minmax(180px,0.8fr)_minmax(260px,1.5fr)_auto] sm:items-end">
             <label className={`${labelClass} block`}>Conversion event<select value={row.customConversionId} onChange={(event) => setEventPostbacks((current) => current.map((item, rowIndex) => rowIndex === index ? { ...item, customConversionId: event.target.value } : item))} className={`${fieldClass} mt-2`}><option value="">Select an event</option>{customConversions.filter((conversion) => conversion.sendPostbackToTrafficSource).map((conversion) => <option key={conversion.id} value={conversion.id}>{conversion.name}</option>)}</select></label>
