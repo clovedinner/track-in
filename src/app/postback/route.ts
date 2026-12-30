@@ -5,11 +5,13 @@ import { clientRateLimitKey, createRateLimiter } from "@/lib/http/rate-limit";
 import { getCorrelationId } from "@/lib/observability/correlation-id";
 import { logger } from "@/lib/observability/logger";
 import {
+  clickIdLookupCandidates,
   getConversionPostbackDestination,
   hashConversionPayload,
   isSetupTestClick,
   parsePublicPostback,
   PUBLIC_POSTBACK_SOURCE,
+  publicPostbackEventId,
 } from "@/lib/conversions/intake";
 
 const PIXEL = Uint8Array.from(Buffer.from("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==", "base64"));
@@ -53,21 +55,37 @@ export async function GET(request: Request): Promise<Response> {
   }
 
   try {
+    const cidCandidates = clickIdLookupCandidates(input.cid);
+    const eventIdCandidates = cidCandidates.map((candidate) =>
+      publicPostbackEventId(candidate, input.eventType, input.transactionReference),
+    );
+    const clickSelect = {
+      id: true,
+      clickId: true,
+      trafficSourceId: true,
+      trackingTokens: true,
+      campaign: { select: { defaultCurrency: true, ownerId: true } },
+      trafficSource: { select: { enabled: true, configuration: true } },
+    } as const;
     const [existing, click] = await Promise.all([
-      prisma.conversion.findUnique({
-        where: { source_eventId: { source: PUBLIC_POSTBACK_SOURCE, eventId: input.eventId } },
-        select: { id: true },
-      }),
-      prisma.click.findUnique({
-        where: { clickId: input.cid },
-        select: {
-          id: true,
-          trafficSourceId: true,
-          trackingTokens: true,
-          campaign: { select: { defaultCurrency: true, ownerId: true } },
-          trafficSource: { select: { enabled: true, configuration: true } },
-        },
-      }),
+      cidCandidates.length === 1
+        ? prisma.conversion.findUnique({
+          where: { source_eventId: { source: PUBLIC_POSTBACK_SOURCE, eventId: eventIdCandidates[0] } },
+          select: { id: true },
+        })
+        : prisma.conversion.findFirst({
+          where: { source: PUBLIC_POSTBACK_SOURCE, eventId: { in: eventIdCandidates } },
+          select: { id: true },
+        }),
+      cidCandidates.length === 1
+        ? prisma.click.findUnique({
+          where: { clickId: cidCandidates[0] },
+          select: clickSelect,
+        })
+        : prisma.click.findFirst({
+          where: { clickId: { in: cidCandidates } },
+          select: clickSelect,
+        }),
     ]);
     if (existing) return pixelResponse(correlationId);
     if (!click) return pixelResponse(correlationId, 404);
@@ -79,12 +97,13 @@ export async function GET(request: Request): Promise<Response> {
       && !Array.isArray(click.trafficSource.configuration)
       && (click.trafficSource.configuration as Record<string, unknown>).postbackMode === "per_event";
 
+    const canonicalEventId = publicPostbackEventId(click.clickId, input.eventType, input.transactionReference);
     const conversion = await prisma.$transaction(async (transaction) => {
       const created = await transaction.conversion.create({
         data: {
           clickRecordId: click.id,
           source: PUBLIC_POSTBACK_SOURCE,
-          eventId: input.eventId,
+          eventId: canonicalEventId,
           eventType: input.eventType,
           occurredAt: input.occurredAt,
           valueMinor: input.valueMinor,

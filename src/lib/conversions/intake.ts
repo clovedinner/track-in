@@ -121,6 +121,18 @@ function parseDecimalToMinorUnits(rawValue: string, currency: string | undefined
   return BigInt(wholePart) * BigInt(100) + cents + (roundDigit >= 5 ? BigInt(1) : BigInt(0));
 }
 
+export function clickIdLookupCandidates(cid: string): string[] {
+  return cid.startsWith("trk_") ? [cid] : [cid, `trk_${cid}`];
+}
+
+export function publicPostbackEventId(
+  clickId: string,
+  eventType: string,
+  transactionReference?: string,
+): string {
+  return `postback:${clickId}:${transactionReference ?? eventType}`;
+}
+
 export function parsePublicPostback(url: URL, now = new Date()): PublicPostbackInput {
   const cid = (url.searchParams.get("cid") ?? url.searchParams.get("cnv_id"))?.trim();
   const rawEventType = (
@@ -192,7 +204,7 @@ export function parsePublicPostback(url: URL, now = new Date()): PublicPostbackI
   return {
     cid,
     eventType,
-    eventId: `postback:${cid}:${transactionId ?? eventType}`,
+    eventId: publicPostbackEventId(cid, eventType, transactionId),
     occurredAt: now,
     valueMinor,
     ...(currency === undefined ? {} : { currency }),

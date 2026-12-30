@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  clickIdLookupCandidates,
   getConversionPostbackDestination,
   getPostbackDestination,
   hasValidBearerSecret,
   isSetupTestClick,
   parseConversionPayload,
   parsePublicPostback,
+  publicPostbackEventId,
 } from "./intake";
 
 describe("conversion intake", () => {
@@ -153,5 +155,13 @@ describe("conversion intake", () => {
     expect(() => parsePublicPostback(new URL("https://tracker.test/postback?cid=click&et=ftd&payout=10.5.2"))).toThrow();
     expect(() => parsePublicPostback(new URL("https://tracker.test/postback?cid=click&et=ftd&payout=abc"))).toThrow();
     expect(() => parsePublicPostback(new URL("https://tracker.test/postback?cid=click&et=ftd&value_minor=10.50"))).toThrow();
+  });
+
+  it("builds clickIdLookupCandidates with trk_ fallback for stripped click IDs and canonical public postback event IDs", () => {
+    expect(clickIdLookupCandidates("trk_abc123")).toEqual(["trk_abc123"]);
+    expect(clickIdLookupCandidates("abc123")).toEqual(["abc123", "trk_abc123"]);
+
+    expect(publicPostbackEventId("trk_abc123", "purchase")).toBe("postback:trk_abc123:purchase");
+    expect(publicPostbackEventId("trk_abc123", "purchase", "tx-99")).toBe("postback:trk_abc123:tx-99");
   });
 });
