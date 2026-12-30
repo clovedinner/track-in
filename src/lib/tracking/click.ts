@@ -29,7 +29,7 @@ export function enabledTrafficSourceParameters(configuration: unknown): string[]
 }
 
 export function createClickId(): string {
-  return randomBytes(18).toString("base64url");
+  return `trk_${randomBytes(18).toString("base64url")}`;
 }
 
 export function collectTrackingTokens(

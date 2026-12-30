@@ -20,11 +20,13 @@ describe("click tracking helpers", () => {
     })).toEqual(["ACLID", "cost", "CampaignID"]);
   });
 
-  it("creates URL-safe opaque click IDs", () => {
+  it("creates URL-safe opaque click IDs with the trk_ prefix", () => {
     const first = createClickId();
     const second = createClickId();
 
-    expect(first).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(first).toMatch(/^trk_[A-Za-z0-9_-]{24}$/);
+    expect(first).toHaveLength(28);
+    expect(second).toMatch(/^trk_[A-Za-z0-9_-]{24}$/);
     expect(first).not.toBe(second);
   });
 
