@@ -13,16 +13,18 @@ function mockDb(overrides: Partial<Record<keyof DashboardDb, unknown>> = {}): Da
 }
 
 describe("dashboard metric queries", () => {
-  it("groups outbound delivery counts via a single $queryRaw call when available", async () => {
-    const clickCount = vi.fn().mockResolvedValue(20);
+  it("computes click summary (including landedClicks) and grouped delivery counts via $queryRaw", async () => {
+    const clickCount = vi.fn();
     const aggregate = vi.fn().mockResolvedValue({ _count: { _all: 3 }, _sum: { valueMinor: BigInt("125000") } });
     const deliveryCount = vi.fn();
-    const queryRaw = vi.fn().mockResolvedValue([
-      { status: "pending", count: BigInt(2) },
-      { status: "processing", count: BigInt(1) },
-      { status: "retryable_failed", count: BigInt(4) },
-      { status: "permanently_failed", count: BigInt(5) },
-    ]);
+    const queryRaw = vi.fn()
+      .mockResolvedValueOnce([{ clicks: BigInt(20), landedClicks: BigInt(17) }])
+      .mockResolvedValueOnce([
+        { status: "pending", count: BigInt(2) },
+        { status: "processing", count: BigInt(1) },
+        { status: "retryable_failed", count: BigInt(4) },
+        { status: "permanently_failed", count: BigInt(5) },
+      ]);
     const db = mockDb({
       click: { count: clickCount },
       conversion: { aggregate },
@@ -35,6 +37,7 @@ describe("dashboard metric queries", () => {
     await expect(getOverviewMetrics({ ownerId: "owner-1", from, to, campaignId: "campaign-1", trafficSourceId: "source-1", eventType: "ftd" }, db))
       .resolves.toMatchObject({
         clicks: 20,
+        landedClicks: 17,
         conversions: 3,
         revenueMinor: 125000,
         conversionRate: 0.15,
@@ -43,25 +46,22 @@ describe("dashboard metric queries", () => {
         permanentlyFailedDeliveries: 5,
       });
 
-    expect(clickCount).toHaveBeenCalledWith({
-      where: expect.objectContaining({
-        campaignId: "campaign-1",
-        trafficSourceId: "source-1",
-        clickedAt: { gte: from, lt: to },
-        campaign: { ownerId: "owner-1" },
-      }),
-    });
+    expect(clickCount).not.toHaveBeenCalled();
     expect(aggregate).toHaveBeenCalledWith({
       where: expect.objectContaining({ eventType: "ftd", occurredAt: { gte: from, lt: to } }),
       _count: { _all: true },
       _sum: { valueMinor: true },
     });
-    expect(queryRaw).toHaveBeenCalledTimes(1);
+    expect(queryRaw).toHaveBeenCalledTimes(2);
     expect(deliveryCount).not.toHaveBeenCalled();
 
-    const sql = queryRaw.mock.calls[0][0] as Prisma.Sql;
-    expect(sql.strings.join(" ")).toContain("GROUP BY op.status");
-    expect(sql.values).toEqual(expect.arrayContaining([from, to, "campaign-1", "source-1", "owner-1"]));
+    const clickSql = queryRaw.mock.calls[0][0] as Prisma.Sql;
+    expect(clickSql.strings.join(" ")).toContain("COUNT(*) FILTER (WHERE cl.landed_at IS NOT NULL)");
+    expect(clickSql.values).toEqual(expect.arrayContaining([from, to, "campaign-1", "source-1", "owner-1"]));
+
+    const deliverySql = queryRaw.mock.calls[1][0] as Prisma.Sql;
+    expect(deliverySql.strings.join(" ")).toContain("GROUP BY op.status");
+    expect(deliverySql.values).toEqual(expect.arrayContaining([from, to, "campaign-1", "source-1", "owner-1"]));
   });
 
   it("falls back to outboundPostback.count when $queryRaw is unavailable", async () => {
@@ -82,12 +82,12 @@ describe("dashboard metric queries", () => {
     expect(deliveryCount).toHaveBeenCalledTimes(3);
   });
 
-  it("aggregates campaign daily metrics in PostgreSQL with DATE_TRUNC and timezone", async () => {
+  it("aggregates campaign daily metrics in PostgreSQL with DATE_TRUNC, landedClicks, and timezone", async () => {
     const clickFindMany = vi.fn();
     const conversionFindMany = vi.fn();
     const queryRaw = vi.fn().mockResolvedValue([
-      { date: "2026-10-01", clicks: BigInt(10), conversions: BigInt(2), revenueMinor: "500" },
-      { date: "2026-10-02", clicks: BigInt(4), conversions: BigInt(0), revenueMinor: "0" },
+      { date: "2026-10-01", clicks: BigInt(10), landedClicks: BigInt(8), conversions: BigInt(2), revenueMinor: "500" },
+      { date: "2026-10-02", clicks: BigInt(4), landedClicks: BigInt(4), conversions: BigInt(0), revenueMinor: "0" },
     ]);
     const db = mockDb({
       click: { findMany: clickFindMany },
@@ -99,8 +99,8 @@ describe("dashboard metric queries", () => {
 
     await expect(getCampaignDailyMetrics("campaign-1", { from, to, timezone: "Asia/Jakarta", eventType: "ftd", ownerId: "owner-1" }, db))
       .resolves.toEqual([
-        expect.objectContaining({ date: "2026-10-01", clicks: 10, conversions: 2, conversionRate: 0.2, revenueMinor: 500 }),
-        expect.objectContaining({ date: "2026-10-02", clicks: 4, conversions: 0, conversionRate: 0, revenueMinor: 0 }),
+        expect.objectContaining({ date: "2026-10-01", clicks: 10, landedClicks: 8, conversions: 2, conversionRate: 0.2, revenueMinor: 500 }),
+        expect.objectContaining({ date: "2026-10-02", clicks: 4, landedClicks: 4, conversions: 0, conversionRate: 0, revenueMinor: 0 }),
       ]);
 
     expect(clickFindMany).not.toHaveBeenCalled();
@@ -111,6 +111,7 @@ describe("dashboard metric queries", () => {
     const text = sql.strings.join(" ");
     expect(text).toContain("DATE_TRUNC('day', cl.clicked_at AT TIME ZONE");
     expect(text).toContain("DATE_TRUNC('day', conv.occurred_at AT TIME ZONE");
+    expect(text).toContain("COUNT(*) FILTER (WHERE cl.landed_at IS NOT NULL)");
     expect(text).toContain("GROUP BY 1");
     expect(sql.values).toEqual(expect.arrayContaining(["Asia/Jakarta", "campaign-1", from, to, "owner-1", "ftd"]));
   });
@@ -123,6 +124,7 @@ describe("dashboard metric queries", () => {
 
     await expect(getOverviewMetrics({ ownerId: "owner-1", campaignIds: [] }, db)).resolves.toMatchObject({
       clicks: 0,
+      landedClicks: 0,
       conversions: 0,
       revenueMinor: 0,
       conversionRate: null,
@@ -132,6 +134,7 @@ describe("dashboard metric queries", () => {
     });
     await expect(getOverviewMetrics({ ownerId: "owner-1", campaignIds: ["campaign-1"], campaignId: "campaign-other" }, db)).resolves.toMatchObject({
       clicks: 0,
+      landedClicks: 0,
       conversions: 0,
     });
 
@@ -141,24 +144,29 @@ describe("dashboard metric queries", () => {
   });
 
   it("scopes overview queries directly by campaignIds without joining campaigns", async () => {
-    const clickCount = vi.fn().mockResolvedValue(5);
+    const clickCount = vi.fn();
     const aggregate = vi.fn().mockResolvedValue({ _count: { _all: 1 }, _sum: { valueMinor: BigInt("1000") } });
-    const queryRaw = vi.fn().mockResolvedValue([{ status: "pending", count: BigInt(1) }]);
+    const queryRaw = vi.fn()
+      .mockResolvedValueOnce([{ clicks: BigInt(5), landedClicks: BigInt(4) }])
+      .mockResolvedValueOnce([{ status: "pending", count: BigInt(1) }]);
     const db = mockDb({ click: { count: clickCount }, conversion: { aggregate }, $queryRaw: queryRaw });
 
     await expect(getOverviewMetrics({ ownerId: "owner-1", campaignIds: ["c1", "c2"] }, db)).resolves.toMatchObject({
       clicks: 5,
+      landedClicks: 4,
       conversions: 1,
       revenueMinor: 1000,
       pendingDeliveries: 1,
     });
 
-    expect(clickCount).toHaveBeenCalledWith({
-      where: { clickedAt: undefined, campaignId: { in: ["c1", "c2"] } },
-    });
-    const sql = queryRaw.mock.calls[0][0] as Prisma.Sql;
-    expect(sql.strings.join(" ")).not.toContain("JOIN campaigns");
-    expect(sql.values).toEqual(["c1", "c2"]);
+    expect(clickCount).not.toHaveBeenCalled();
+    const clickSql = queryRaw.mock.calls[0][0] as Prisma.Sql;
+    expect(clickSql.strings.join(" ")).not.toContain("JOIN campaigns");
+    expect(clickSql.values).toEqual(["c1", "c2"]);
+
+    const deliverySql = queryRaw.mock.calls[1][0] as Prisma.Sql;
+    expect(deliverySql.strings.join(" ")).not.toContain("JOIN campaigns");
+    expect(deliverySql.values).toEqual(["c1", "c2"]);
   });
 
   it("defaults invalid or missing campaign daily timezone to UTC", async () => {

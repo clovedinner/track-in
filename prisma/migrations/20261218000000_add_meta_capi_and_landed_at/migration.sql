@@ -1,0 +1,2 @@
+ALTER TABLE "clicks" ADD COLUMN IF NOT EXISTS "landed_at" TIMESTAMPTZ(6);
+ALTER TABLE "conversions" ADD COLUMN IF NOT EXISTS "metadata" JSONB NOT NULL DEFAULT '{}'::jsonb;

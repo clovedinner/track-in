@@ -56,6 +56,12 @@ export default function TrafficSourcesTable({ rows, customConversions }: Props) 
   async function toggleEnabled(row: TrafficSourceRow) {
     setTogglingId(row.id);
     setToggleError(null);
+    const configuration =
+      row.type === "meta" &&
+      row.configuration.hasAccessToken === true &&
+      typeof row.configuration.accessToken !== "string"
+        ? { ...row.configuration, accessToken: "[redacted]" }
+        : row.configuration;
     try {
       const response = await fetch(`/api/admin/traffic-sources/${row.id}`, {
         method: "PUT",
@@ -64,7 +70,7 @@ export default function TrafficSourcesTable({ rows, customConversions }: Props) 
           name: row.name,
           type: row.type,
           enabled: !row.enabled,
-          configuration: row.configuration,
+          configuration,
         }),
       });
       const body = await response.json().catch(() => ({})) as { error?: { message?: string } };

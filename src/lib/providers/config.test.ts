@@ -62,4 +62,32 @@ describe("provider configuration", () => {
     expect(context).toEqual({ provider: "trafficjunky" });
     expect(JSON.stringify(context)).not.toContain("secret");
   });
+
+  it("validates Meta Ads (CAPI) provider definition and configuration", () => {
+    expect(parseProviderId(" Meta ")).toBe("meta");
+    expect(getProviderDefinition("meta")).toEqual({
+      id: "meta",
+      label: "Meta Ads (CAPI)",
+      requiredOriginalTokenKeys: ["fbclid"],
+    });
+
+    const valid = validateProviderConfiguration("meta", {
+      pixelId: "123456789012345",
+      accessToken: "EAAB_TOKEN",
+      testEventCode: "TEST12345",
+      eventMapping: { ftd: "Purchase" },
+      externalId: { parameter: "fbclid", token: "{{fbclid}}" },
+    });
+    expect(valid).toMatchObject({
+      pixelId: "123456789012345",
+      accessToken: "EAAB_TOKEN",
+      testEventCode: "TEST12345",
+      eventMapping: { ftd: "Purchase" },
+      externalId: { parameter: "fbclid", token: "{{fbclid}}", enabled: true },
+    });
+
+    expect(() => validateProviderConfiguration("meta", { pixelId: "abc", accessToken: "EAAB" })).toThrow(/pixelId/);
+    expect(() => validateProviderConfiguration("meta", { pixelId: "123456789012345", accessToken: "   " })).toThrow(/accessToken/);
+    expect(() => validateProviderConfiguration("meta", { pixelId: "123456789012345", accessToken: "EAAB", testEventCode: "x".repeat(129) })).toThrow(/testEventCode/);
+  });
 });

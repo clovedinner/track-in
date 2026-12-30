@@ -16,13 +16,21 @@ export type OutboxJob = {
   providerId?: string;
   providerConfiguration?: unknown;
   clickTokens?: Record<string, unknown>;
+  clickContext?: {
+    ipAddress?: string | null;
+    userAgent?: string | null;
+    clickedAt?: Date;
+    destinationUrl?: string;
+  };
   conversion?: {
     eventId: string;
     eventType: string;
     valueMinor: bigint;
     currency: string;
+    occurredAt?: Date;
     clickId?: string;
     transactionReference?: string | null;
+    metadata?: Record<string, unknown>;
   };
 };
 

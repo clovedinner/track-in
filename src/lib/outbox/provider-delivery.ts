@@ -17,6 +17,11 @@ import {
 import { parseProviderId, validateProviderConfiguration } from "@/lib/providers/config";
 import type { DeliveryResult, OutboxDelivery, OutboxJob } from "@/lib/outbox/worker";
 import { buildGenericPostbackRequest } from "@/lib/providers/generic";
+import {
+  buildMetaCapiRequest,
+  deliverMetaCapiRequest,
+  type MetaProviderConfiguration,
+} from "@/lib/providers/meta-capi";
 import { sendPublicPostback, UnsafePostbackDestinationError, type PostbackTransport } from "@/lib/providers/postback-transport";
 
 type FetchLike = typeof fetch;
@@ -67,6 +72,13 @@ export function createProviderOutboxDelivery(fetchImpl: FetchLike = fetch, gener
       if (job.providerConfiguration === null || typeof job.providerConfiguration !== "object" || Array.isArray(job.providerConfiguration)) {
         throw new Error("Provider configuration is invalid.");
       }
+      if (providerId === "meta") {
+        const config = validateProviderConfiguration(providerId, job.providerConfiguration) as MetaProviderConfiguration;
+        conversionFor(job);
+        const request = buildMetaCapiRequest(config, job);
+        return deliverMetaCapiRequest(request, fetchImpl);
+      }
+
       // The destination is snapshotted onto the durable outbox row at conversion
       // acceptance, so retries keep using that event's original configured URL.
       const config = validateProviderConfiguration(providerId, {

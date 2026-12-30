@@ -304,6 +304,7 @@ model Click {
   campaignId      String         @map("campaign_id") @db.Uuid
   trafficSourceId String?        @map("traffic_source_id") @db.Uuid
   clickedAt       DateTime       @default(now()) @map("clicked_at") @db.Timestamptz(6)
+  landedAt        DateTime?      @map("landed_at") @db.Timestamptz(6)
   ipAddress       String?        @map("ip_address") @db.Inet
   userAgent       String?        @map("user_agent")
   referrer        String?
@@ -332,6 +333,7 @@ model Conversion {
   currency             String             @db.Char(3)
   transactionReference String?            @map("transaction_reference")
   payloadHash          String             @map("payload_hash") @db.Char(64)
+  metadata             Json               @default("{}")
   validationState      String             @default("accepted") @map("validation_state")
   correlationId        String             @map("correlation_id") @db.Uuid
   click                Click               @relation(fields: [clickRecordId], references: [id], onDelete: Restrict)

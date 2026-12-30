@@ -64,6 +64,10 @@ export default async function CampaignDetailPage({ params, searchParams }: { par
   const visitRangeStart = detail.visitPagination.total === 0 ? 0 : (detail.visitPagination.page - 1) * detail.visitPagination.pageSize + 1;
   const visitRangeEnd = Math.min(detail.visitPagination.page * detail.visitPagination.pageSize, detail.visitPagination.total);
   const dailyRows = [...detail.dailyMetrics].reverse();
+  const landedClicks = detail.metrics.landedClicks ?? 0;
+  const showLandingMetrics = landedClicks > 0 || detail.setupCampaign.trackingMode === "direct";
+  const formatDropOff = (clicks: number, landed: number) =>
+    clicks > 0 ? `${(((clicks - landed) / clicks) * 100).toFixed(1)}%` : "—";
 
   function visitsPageHref(page: number) {
     const nextQuery = new URLSearchParams(query);
@@ -89,8 +93,13 @@ export default async function CampaignDetailPage({ params, searchParams }: { par
         </div>
       </header>
 
-      <section className="mt-8 grid gap-px border-2 border-[#121212] bg-[#121212] sm:grid-cols-3" aria-label="Campaign metrics">
+      <section
+        className={`mt-8 grid gap-px border-2 border-[#121212] bg-[#121212] ${showLandingMetrics ? "sm:grid-cols-3 lg:grid-cols-5" : "sm:grid-cols-3"}`}
+        aria-label="Campaign metrics"
+      >
         <Metric label="Visits" value={detail.metrics.clicks.toLocaleString()} />
+        {showLandingMetrics ? <Metric label="Landed (Page Views)" value={landedClicks.toLocaleString()} /> : null}
+        {showLandingMetrics ? <Metric label="Drop-off %" value={formatDropOff(detail.metrics.clicks, landedClicks)} /> : null}
         <Metric label="Conversions" value={detail.metrics.conversions.toLocaleString()} />
         <Metric label="Rate" value={detail.metrics.conversionRate === null ? "—" : `${(detail.metrics.conversionRate * 100).toFixed(2)}%`} />
       </section>
@@ -134,19 +143,26 @@ export default async function CampaignDetailPage({ params, searchParams }: { par
                   <tr>
                     <th className="px-4 py-3 font-semibold">Date</th>
                     <th className="px-4 py-3 text-right font-semibold">Visits</th>
+                    {showLandingMetrics ? <th className="px-4 py-3 text-right font-semibold">Landed</th> : null}
+                    {showLandingMetrics ? <th className="px-4 py-3 text-right font-semibold">Drop-off %</th> : null}
                     <th className="px-4 py-3 text-right font-semibold">Conversions</th>
                     <th className="px-4 py-3 text-right font-semibold">CVR</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {dailyRows.map((row) => (
-                    <tr key={row.date} className="border-t border-[#D4D4D4] hover:bg-[#FFF5CC]">
-                      <td className="whitespace-nowrap px-4 py-3 font-mono text-xs font-medium">{row.date}</td>
-                      <td className="px-4 py-3 text-right font-mono">{row.clicks.toLocaleString()}</td>
-                      <td className="px-4 py-3 text-right font-mono">{row.conversions.toLocaleString()}</td>
-                      <td className="px-4 py-3 text-right font-mono">{row.conversionRate === null ? "—" : `${(row.conversionRate * 100).toFixed(2)}%`}</td>
-                    </tr>
-                  ))}
+                  {dailyRows.map((row) => {
+                    const rowLanded = row.landedClicks ?? 0;
+                    return (
+                      <tr key={row.date} className="border-t border-[#D4D4D4] hover:bg-[#FFF5CC]">
+                        <td className="whitespace-nowrap px-4 py-3 font-mono text-xs font-medium">{row.date}</td>
+                        <td className="px-4 py-3 text-right font-mono">{row.clicks.toLocaleString()}</td>
+                        {showLandingMetrics ? <td className="px-4 py-3 text-right font-mono">{rowLanded.toLocaleString()}</td> : null}
+                        {showLandingMetrics ? <td className="px-4 py-3 text-right font-mono">{formatDropOff(row.clicks, rowLanded)}</td> : null}
+                        <td className="px-4 py-3 text-right font-mono">{row.conversions.toLocaleString()}</td>
+                        <td className="px-4 py-3 text-right font-mono">{row.conversionRate === null ? "—" : `${(row.conversionRate * 100).toFixed(2)}%`}</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             )}

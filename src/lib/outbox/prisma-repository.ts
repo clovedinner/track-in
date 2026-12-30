@@ -60,8 +60,19 @@ export function createPrismaOutboxRepository(client: PrismaClient): OutboxReposi
               eventType: true,
               valueMinor: true,
               currency: true,
+              occurredAt: true,
               transactionReference: true,
-              click: { select: { clickId: true, trackingTokens: true } },
+              metadata: true,
+              click: {
+                select: {
+                  clickId: true,
+                  trackingTokens: true,
+                  ipAddress: true,
+                  userAgent: true,
+                  clickedAt: true,
+                  destinationUrl: true,
+                },
+              },
             },
           },
           trafficSource: { select: { type: true, configuration: true, enabled: true } },
@@ -84,13 +95,26 @@ export function createPrismaOutboxRepository(client: PrismaClient): OutboxReposi
           providerId: candidate.trafficSource.enabled ? candidate.trafficSource.type : undefined,
           providerConfiguration: candidate.trafficSource.enabled ? candidate.trafficSource.configuration : undefined,
           clickTokens: candidate.conversion.click.trackingTokens as Record<string, unknown>,
+          clickContext: {
+            ipAddress: candidate.conversion.click.ipAddress,
+            userAgent: candidate.conversion.click.userAgent,
+            clickedAt: candidate.conversion.click.clickedAt,
+            destinationUrl: candidate.conversion.click.destinationUrl,
+          },
           conversion: {
             eventId: candidate.conversion.eventId,
             eventType: candidate.conversion.eventType,
             valueMinor: candidate.conversion.valueMinor,
             currency: candidate.conversion.currency,
+            occurredAt: candidate.conversion.occurredAt,
             clickId: candidate.conversion.click.clickId,
             transactionReference: candidate.conversion.transactionReference,
+            metadata:
+              candidate.conversion.metadata &&
+              typeof candidate.conversion.metadata === "object" &&
+              !Array.isArray(candidate.conversion.metadata)
+                ? (candidate.conversion.metadata as Record<string, unknown>)
+                : undefined,
           },
         });
       }

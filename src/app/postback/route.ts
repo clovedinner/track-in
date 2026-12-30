@@ -91,6 +91,7 @@ export async function GET(request: Request): Promise<Response> {
           currency: input.currency ?? click.campaign.defaultCurrency,
           transactionReference: input.transactionReference,
           payloadHash: hashConversionPayload(Object.fromEntries(url.searchParams.entries())),
+          metadata: (input.metadata ?? {}) as Prisma.InputJsonValue,
           validationState: "accepted",
           correlationId,
         },

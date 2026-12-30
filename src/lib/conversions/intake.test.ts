@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  getConversionPostbackDestination,
   getPostbackDestination,
   hasValidBearerSecret,
   isSetupTestClick,
@@ -74,5 +75,83 @@ describe("conversion intake", () => {
   it("rejects malformed public postback values", () => {
     expect(() => parsePublicPostback(new URL("https://tracker.test/postback?et=reg"))).toThrow();
     expect(() => parsePublicPostback(new URL("https://tracker.test/postback?cid=click&et=ftd&payout=-1"))).toThrow();
+  });
+
+  it("captures Meta CAPI metadata (original et casing, fbp, fbc, valid src_url) and ignores invalid src_url", () => {
+    const parsed = parsePublicPostback(
+      new URL(
+        "https://tracker.example.test/postback?cid=click-99&et=CompleteRegistration&txid=tk_abc&fbp=fb.1.1700000000.12345&fbc=fb.1.1700000000.IwAR123&src_url=https%3A%2F%2Foffer.example.com%2Fsignup",
+      ),
+    );
+    expect(parsed.eventType).toBe("completeregistration");
+    expect(parsed.metadata).toEqual({
+      metaEventName: "CompleteRegistration",
+      fbp: "fb.1.1700000000.12345",
+      fbc: "fb.1.1700000000.IwAR123",
+      eventSourceUrl: "https://offer.example.com/signup",
+    });
+
+    const withUnsafeSrc = parsePublicPostback(
+      new URL(
+        "https://tracker.example.test/postback?cid=click-99&et=Purchase&src_url=javascript:alert(1)",
+      ),
+    );
+    expect(withUnsafeSrc.metadata).toEqual({ metaEventName: "Purchase" });
+  });
+
+  it("resolves Meta Graph CAPI endpoint when traffic source configuration has a valid pixelId", () => {
+    expect(
+      getConversionPostbackDestination({ pixelId: "123456789012345", accessToken: "EAAG..." }, "purchase", []),
+    ).toBe("https://graph.facebook.com/v21.0/123456789012345/events");
+    expect(
+      getConversionPostbackDestination({ pixelId: "not-a-pixel" }, "purchase", []),
+    ).toBeUndefined();
+  });
+
+  it("converts decimal payout/value accurately to minor units for 2-decimal and zero-decimal currencies", () => {
+    expect(
+      parsePublicPostback(new URL("https://tracker.test/postback?cid=click-1&et=purchase&payout=10.50&currency=MYR")).valueMinor,
+    ).toBe(BigInt(1050));
+    expect(
+      parsePublicPostback(new URL("https://tracker.test/postback?cid=click-1&et=purchase&payout=10.00&currency=USD")).valueMinor,
+    ).toBe(BigInt(1000));
+    expect(
+      parsePublicPostback(new URL("https://tracker.test/postback?cid=click-1&et=purchase&payout=10.5&currency=MYR")).valueMinor,
+    ).toBe(BigInt(1050));
+    expect(
+      parsePublicPostback(new URL("https://tracker.test/postback?cid=click-1&et=purchase&payout=10.999&currency=USD")).valueMinor,
+    ).toBe(BigInt(1100));
+    expect(
+      parsePublicPostback(new URL("https://tracker.test/postback?cid=click-1&et=purchase&payout=50000.6&currency=IDR")).valueMinor,
+    ).toBe(BigInt(50001));
+    expect(
+      parsePublicPostback(new URL("https://tracker.test/postback?cid=click-1&et=purchase&payout=10&currency=MYR")).valueMinor,
+    ).toBe(BigInt(10));
+  });
+
+  it("supports S2S query parameter aliases (cnv_id, cnv_status, event, cnv_currency)", () => {
+    const parsed = parsePublicPostback(
+      new URL("https://tracker.test/postback?cnv_id=click-1&cnv_status=purchase&payout=10&cnv_currency=MYR"),
+    );
+    expect(parsed.cid).toBe("click-1");
+    expect(parsed.eventType).toBe("purchase");
+    expect(parsed.valueMinor).toBe(BigInt(10));
+    expect(parsed.currency).toBe("MYR");
+
+    const withEventAlias = parsePublicPostback(
+      new URL("https://tracker.test/postback?cnv_id=click-2&event=FirstDeposit&value=25.50&cnv_currency=usd"),
+    );
+    expect(withEventAlias.cid).toBe("click-2");
+    expect(withEventAlias.eventType).toBe("firstdeposit");
+    expect(withEventAlias.valueMinor).toBe(BigInt(2550));
+    expect(withEventAlias.currency).toBe("USD");
+    expect(withEventAlias.metadata?.metaEventName).toBe("FirstDeposit");
+  });
+
+  it("rejects negative or malformed decimal payout/value and non-integer value_minor", () => {
+    expect(() => parsePublicPostback(new URL("https://tracker.test/postback?cid=click&et=ftd&payout=-1.5"))).toThrow();
+    expect(() => parsePublicPostback(new URL("https://tracker.test/postback?cid=click&et=ftd&payout=10.5.2"))).toThrow();
+    expect(() => parsePublicPostback(new URL("https://tracker.test/postback?cid=click&et=ftd&payout=abc"))).toThrow();
+    expect(() => parsePublicPostback(new URL("https://tracker.test/postback?cid=click&et=ftd&value_minor=10.50"))).toThrow();
   });
 });

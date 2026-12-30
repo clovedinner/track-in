@@ -1,5 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 
+import { ZERO_DECIMAL_CURRENCIES } from "@/lib/providers/meta-capi";
+
 export const MONEY_SITE_SOURCE = "primary_money_site";
 export const PUBLIC_POSTBACK_SOURCE = "public_postback";
 export const MAX_CONVERSION_BODY_BYTES = 32 * 1024;
@@ -16,6 +18,13 @@ export type ConversionInput = {
 
 export type ConversionPayload = Record<string, unknown>;
 
+export type PublicPostbackMetadata = {
+  fbp?: string;
+  fbc?: string;
+  eventSourceUrl?: string;
+  metaEventName?: string;
+};
+
 export type PublicPostbackInput = {
   cid: string;
   eventType: string;
@@ -24,6 +33,7 @@ export type PublicPostbackInput = {
   valueMinor: bigint;
   currency?: string;
   transactionReference?: string;
+  metadata?: PublicPostbackMetadata;
 };
 
 export function hasValidBearerSecret(authorization: string | null, expected: string | undefined): boolean {
@@ -98,12 +108,34 @@ export function parseConversionPayload(payload: unknown): ConversionInput {
   };
 }
 
+function parseDecimalToMinorUnits(rawValue: string, currency: string | undefined): bigint {
+  const [wholePart, fractionPart] = rawValue.split(".");
+  if (currency !== undefined && ZERO_DECIMAL_CURRENCIES.has(currency)) {
+    const firstDigit = Number(fractionPart[0] ?? "0");
+    const whole = BigInt(wholePart);
+    return firstDigit >= 5 ? whole + BigInt(1) : whole;
+  }
+  const padded = fractionPart.padEnd(3, "0");
+  const cents = BigInt(padded.slice(0, 2));
+  const roundDigit = Number(padded[2]);
+  return BigInt(wholePart) * BigInt(100) + cents + (roundDigit >= 5 ? BigInt(1) : BigInt(0));
+}
+
 export function parsePublicPostback(url: URL, now = new Date()): PublicPostbackInput {
-  const cid = url.searchParams.get("cid")?.trim();
-  const eventType = (url.searchParams.get("et") ?? "conversion").trim().toLowerCase();
+  const cid = (url.searchParams.get("cid") ?? url.searchParams.get("cnv_id"))?.trim();
+  const rawEventType = (
+    url.searchParams.get("et")
+    ?? url.searchParams.get("cnv_status")
+    ?? url.searchParams.get("event")
+  )?.trim();
+  const eventType = (rawEventType ?? "conversion").toLowerCase();
   const transactionId = url.searchParams.get("txid")?.trim();
-  const rawValue = url.searchParams.get("value_minor") ?? url.searchParams.get("payout") ?? url.searchParams.get("value");
-  const currency = url.searchParams.get("currency")?.trim().toUpperCase();
+  const rawValueMinor = url.searchParams.get("value_minor");
+  const rawPayoutOrValue = url.searchParams.get("payout") ?? url.searchParams.get("value");
+  const currency = (url.searchParams.get("currency") ?? url.searchParams.get("cnv_currency"))?.trim().toUpperCase();
+  const rawFbp = url.searchParams.get("fbp")?.trim();
+  const rawFbc = url.searchParams.get("fbc")?.trim();
+  const rawSrcUrl = url.searchParams.get("src_url")?.trim();
 
   if (cid === undefined || cid.length === 0 || cid.length > 256) {
     throw new Error("cid is required.");
@@ -119,11 +151,42 @@ export function parsePublicPostback(url: URL, now = new Date()): PublicPostbackI
   }
 
   let valueMinor = BigInt(0);
-  if (rawValue !== null) {
-    if (!/^\d{1,18}$/.test(rawValue)) {
-      throw new Error("value_minor, payout, or value must be a non-negative integer.");
+  if (rawValueMinor !== null) {
+    const trimmed = rawValueMinor.trim();
+    if (!/^\d{1,18}$/.test(trimmed)) {
+      throw new Error("value_minor must be a non-negative integer.");
     }
-    valueMinor = BigInt(rawValue);
+    valueMinor = BigInt(trimmed);
+  } else if (rawPayoutOrValue !== null) {
+    const trimmed = rawPayoutOrValue.trim();
+    if (/^\d{1,18}$/.test(trimmed)) {
+      valueMinor = BigInt(trimmed);
+    } else if (/^\d{1,15}\.\d{1,6}$/.test(trimmed)) {
+      valueMinor = parseDecimalToMinorUnits(trimmed, currency);
+    } else {
+      throw new Error("payout or value must be a non-negative integer or decimal amount.");
+    }
+  }
+
+  const metadata: PublicPostbackMetadata = {};
+  if (rawEventType !== undefined && rawEventType.length > 0) {
+    metadata.metaEventName = rawEventType;
+  }
+  if (rawFbp !== undefined && rawFbp.length > 0 && rawFbp.length <= 128 && !/[\r\n]/.test(rawFbp)) {
+    metadata.fbp = rawFbp;
+  }
+  if (rawFbc !== undefined && rawFbc.length > 0 && rawFbc.length <= 256 && !/[\r\n]/.test(rawFbc)) {
+    metadata.fbc = rawFbc;
+  }
+  if (rawSrcUrl !== undefined && rawSrcUrl.length > 0 && rawSrcUrl.length <= 1000) {
+    try {
+      const parsedSrcUrl = new URL(rawSrcUrl);
+      if (parsedSrcUrl.protocol === "http:" || parsedSrcUrl.protocol === "https:") {
+        metadata.eventSourceUrl = parsedSrcUrl.toString();
+      }
+    } catch {
+      // Ignore malformed source URLs rather than dropping an attributed conversion.
+    }
   }
 
   return {
@@ -134,6 +197,7 @@ export function parsePublicPostback(url: URL, now = new Date()): PublicPostbackI
     valueMinor,
     ...(currency === undefined ? {} : { currency }),
     ...(transactionId === undefined ? {} : { transactionReference: transactionId }),
+    ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
   };
 }
 
@@ -156,6 +220,9 @@ export type ConversionPostbackDefinition = {
   sendPostbackToTrafficSource: boolean;
 };
 
+const META_PIXEL_ID_PATTERN = /^\d{5,25}$/;
+const META_GRAPH_API_VERSION = "v21.0";
+
 /** Resolve the one configured destination for an event, preserving legacy single-URL configurations. */
 export function getConversionPostbackDestination(
   configuration: unknown,
@@ -164,6 +231,9 @@ export function getConversionPostbackDestination(
 ): string | undefined {
   if (configuration === null || typeof configuration !== "object" || Array.isArray(configuration)) return undefined;
   const record = configuration as Record<string, unknown>;
+  if (typeof record.pixelId === "string" && META_PIXEL_ID_PATTERN.test(record.pixelId.trim())) {
+    return `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${record.pixelId.trim()}/events`;
+  }
   if (record.postbackMode !== "per_event") return getPostbackDestination(configuration);
   if (!Array.isArray(record.eventPostbacks)) return undefined;
 

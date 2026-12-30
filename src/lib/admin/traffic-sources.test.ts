@@ -47,4 +47,39 @@ describe("traffic source administration", () => {
       eventPostbacks: [{ customConversionId: "event-1", url: "https://example.test/postback?key=%5Bredacted%5D&cid={externalid}" }],
     });
   });
+
+  it("redacts Meta accessToken in safe configuration and restores it on masked edit", () => {
+    const parsed = parseTrafficSourceInput({
+      name: "Meta Primary",
+      type: "meta",
+      configuration: {
+        pixelId: "123456789012345",
+        accessToken: "EAAB_LIVE_SECRET",
+        testEventCode: "TEST999",
+      },
+    });
+    expect(parsed.type).toBe("meta");
+
+    const safe = safeTrafficSourceConfiguration(parsed.configuration);
+    expect(safe).toEqual({
+      pixelId: "123456789012345",
+      testEventCode: "TEST999",
+      hasAccessToken: true,
+    });
+    expect("accessToken" in safe).toBe(false);
+    expect(JSON.stringify(safe)).not.toContain("EAAB_LIVE_SECRET");
+
+    const restored = preserveMaskedPostbackValues(
+      { pixelId: "123456789012345", accessToken: "[redacted]", testEventCode: "TEST000" },
+      parsed.configuration,
+    );
+    expect((restored as { accessToken?: string }).accessToken).toBe("EAAB_LIVE_SECRET");
+    expect((restored as { testEventCode?: string }).testEventCode).toBe("TEST000");
+
+    const replaced = preserveMaskedPostbackValues(
+      { pixelId: "123456789012345", accessToken: "EAAB_ROTATED_SECRET" },
+      parsed.configuration,
+    );
+    expect((replaced as { accessToken?: string }).accessToken).toBe("EAAB_ROTATED_SECRET");
+  });
 });

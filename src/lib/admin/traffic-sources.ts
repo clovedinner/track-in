@@ -100,8 +100,9 @@ export function parseTrafficSourceInput(body: unknown): TrafficSourceInput {
 /** Safe API representation. Configuration values that can carry credentials are omitted. */
 export function safeTrafficSourceConfiguration(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  const record = value as Record<string, unknown>;
   const safe: Record<string, unknown> = {};
-  const secretKeys = new Set(["key", "token", "secret", "password", "authorization", "apiKey", "api_key"]);
+  const secretKeys = new Set(["key", "token", "secret", "password", "authorization", "apikey", "api_key", "accesstoken"]);
   const safeUrl = (candidate: string): string => {
     try {
       const url = new URL(candidate);
@@ -113,7 +114,7 @@ export function safeTrafficSourceConfiguration(value: unknown): Record<string, u
       return "[redacted]";
     }
   };
-  for (const [key, candidate] of Object.entries(value as Record<string, unknown>)) {
+  for (const [key, candidate] of Object.entries(record)) {
     if (secretKeys.has(key.toLowerCase())) continue;
     if (key === "postbackUrl" || key === "endpoint") {
       if (typeof candidate === "string") safe[key] = safeUrl(candidate);
@@ -132,6 +133,9 @@ export function safeTrafficSourceConfiguration(value: unknown): Record<string, u
     }
     safe[key] = candidate;
   }
+  if (typeof record.accessToken === "string" && record.accessToken.trim().length > 0) {
+    safe.hasAccessToken = true;
+  }
   return safe;
 }
 
@@ -140,9 +144,12 @@ export function parseTrafficSourceId(value: string): string {
   return value;
 }
 
-/** Keep masked URL credentials on the server when an existing source is edited. */
+/** Keep masked URL credentials and secrets on the server when an existing source is edited. */
 export function preserveMaskedPostbackValues(next: ProviderConfiguration, previous: unknown): ProviderConfiguration {
-  const saved = previous && typeof previous === "object" && !Array.isArray(previous) ? previous as ProviderConfiguration : {};
+  const savedRecord = previous && typeof previous === "object" && !Array.isArray(previous)
+    ? (previous as Record<string, unknown>)
+    : {};
+  const saved = savedRecord as ProviderConfiguration;
   const restore = (candidate: string | undefined, original: string | undefined): string | undefined => {
     if (!candidate) return candidate;
     const url = new URL(candidate);
@@ -159,8 +166,25 @@ export function preserveMaskedPostbackValues(next: ProviderConfiguration, previo
     url.search = restored.toString();
     return url.toString().replace(/%7b/gi, "{").replace(/%7d/gi, "}");
   };
+
+  const nextRecord = next as Record<string, unknown>;
+  let restoredAccessToken: string | undefined;
+  if ("accessToken" in nextRecord) {
+    const candidateToken = typeof nextRecord.accessToken === "string" ? nextRecord.accessToken.trim() : "";
+    const savedToken = typeof savedRecord.accessToken === "string" ? savedRecord.accessToken.trim() : "";
+    if (candidateToken === "[redacted]" || candidateToken === "") {
+      if (!savedToken || savedToken === "[redacted]") {
+        throw new TrafficSourceInputError("configuration", "Replace masked access token with a valid value.");
+      }
+      restoredAccessToken = savedToken;
+    } else {
+      restoredAccessToken = candidateToken;
+    }
+  }
+
   return {
     ...next,
+    ...(restoredAccessToken !== undefined ? { accessToken: restoredAccessToken } : {}),
     postbackUrl: restore(next.postbackUrl, saved.postbackUrl),
     eventPostbacks: next.eventPostbacks?.map((entry) => ({ ...entry, url: restore(entry.url, saved.eventPostbacks?.find((old) => old.customConversionId === entry.customConversionId)?.url)! })),
     postbackByEventType: next.postbackByEventType && Object.fromEntries(Object.entries(next.postbackByEventType).map(([event, url]) => [event, restore(url, saved.postbackByEventType?.[event])!])),

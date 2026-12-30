@@ -18,12 +18,18 @@ export type DashboardDb = Pick<PrismaClient, "click" | "conversion" | "outboundP
 };
 
 export type OverviewMetrics = DashboardMetrics & {
+  landedClicks?: number;
   pendingDeliveries: number;
   retryingDeliveries: number;
   permanentlyFailedDeliveries: number;
 };
 
-export type DailyMetric = DashboardMetrics & { date: string };
+export type DailyMetric = DashboardMetrics & { date: string; landedClicks?: number };
+
+type ClickSummaryRow = {
+  clicks: bigint | number | string;
+  landedClicks: bigint | number | string;
+};
 
 type DeliveryStatusCountRow = {
   status: string;
@@ -33,6 +39,7 @@ type DeliveryStatusCountRow = {
 type DailyMetricRow = {
   date: string;
   clicks: bigint | number | string;
+  landedClicks?: bigint | number | string;
   conversions: bigint | number | string;
   revenueMinor: string | bigint | number;
 };
@@ -98,6 +105,37 @@ function bigintToNumber(value: bigint | number | string | null | undefined, fiel
   return Number(big);
 }
 
+function buildClickSummaryQuery(filters: DashboardFilters): Prisma.Sql {
+  const conditions: Prisma.Sql[] = [];
+  if (filters.from) conditions.push(Prisma.sql`cl.clicked_at >= ${filters.from}`);
+  if (filters.to) conditions.push(Prisma.sql`cl.clicked_at < ${filters.to}`);
+  if (filters.campaignId) {
+    conditions.push(Prisma.sql`cl.campaign_id = ${filters.campaignId}::uuid`);
+  } else if (filters.campaignIds && filters.campaignIds.length > 0) {
+    conditions.push(
+      Prisma.sql`cl.campaign_id IN (${Prisma.join(filters.campaignIds.map((id) => Prisma.sql`${id}::uuid`))})`,
+    );
+  }
+  if (filters.trafficSourceId) conditions.push(Prisma.sql`cl.traffic_source_id = ${filters.trafficSourceId}::uuid`);
+  const needsOwnerJoin = Boolean(filters.ownerId && !filters.campaignIds);
+  if (needsOwnerJoin) conditions.push(Prisma.sql`ca.owner_id = ${filters.ownerId}::uuid`);
+
+  const joinCampaign = needsOwnerJoin
+    ? Prisma.sql`JOIN campaigns ca ON ca.id = cl.campaign_id`
+    : Prisma.empty;
+  const whereSql = conditions.length > 0
+    ? Prisma.sql`WHERE ${Prisma.join(conditions, " AND ")}`
+    : Prisma.empty;
+
+  return Prisma.sql`
+    SELECT COUNT(*) AS clicks,
+           COUNT(*) FILTER (WHERE cl.landed_at IS NOT NULL) AS "landedClicks"
+    FROM clicks cl
+    ${joinCampaign}
+    ${whereSql}
+  `;
+}
+
 function buildDeliveryStatusQuery(filters: DashboardFilters): Prisma.Sql {
   const conditions: Prisma.Sql[] = [
     Prisma.sql`op.status IN ('pending'::outbound_postback_status, 'processing'::outbound_postback_status, 'retryable_failed'::outbound_postback_status, 'permanently_failed'::outbound_postback_status)`,
@@ -156,7 +194,8 @@ function buildCampaignDailyMetricsQuery(
     WITH click_days AS (
       SELECT
         TO_CHAR(DATE_TRUNC('day', cl.clicked_at AT TIME ZONE ${timezone}), 'YYYY-MM-DD') AS day,
-        COUNT(*) AS clicks
+        COUNT(*) AS clicks,
+        COUNT(*) FILTER (WHERE cl.landed_at IS NOT NULL) AS landed_clicks
       FROM clicks cl
       ${joinCampaign}
       WHERE ${Prisma.join(clickConditions, " AND ")}
@@ -176,6 +215,7 @@ function buildCampaignDailyMetricsQuery(
     SELECT
       COALESCE(c.day, v.day) AS date,
       COALESCE(c.clicks, 0) AS clicks,
+      COALESCE(c.landed_clicks, 0) AS "landedClicks",
       COALESCE(v.conversions, 0) AS conversions,
       COALESCE(v.revenue_minor, 0)::text AS "revenueMinor"
     FROM click_days c
@@ -191,6 +231,7 @@ export async function getOverviewMetrics(
   if (hasEmptyCampaignScope(filters)) {
     return {
       ...calculateDashboardMetrics({ clicks: 0, conversions: 0, revenueMinor: 0 }),
+      landedClicks: 0,
       pendingDeliveries: 0,
       retryingDeliveries: 0,
       permanentlyFailedDeliveries: 0,
@@ -202,12 +243,14 @@ export async function getOverviewMetrics(
   const conversionFilter = conversionWhere(filters);
 
   if (typeof database.$queryRaw === "function") {
-    const [clicks, conversionAggregate, deliveryRows] = await Promise.all([
-      database.click.count({ where: clickFilter }),
+    const [clickSummaryRows, conversionAggregate, deliveryRows] = await Promise.all([
+      database.$queryRaw<ClickSummaryRow[]>(buildClickSummaryQuery(filters)),
       database.conversion.aggregate({ where: conversionFilter, _count: { _all: true }, _sum: { valueMinor: true } }),
       database.$queryRaw<DeliveryStatusCountRow[]>(buildDeliveryStatusQuery(filters)),
     ]);
 
+    const clicks = bigintToNumber(clickSummaryRows[0]?.clicks, "clicks");
+    const landedClicks = bigintToNumber(clickSummaryRows[0]?.landedClicks, "landed clicks");
     let pendingDeliveries = 0;
     let retryingDeliveries = 0;
     let permanentlyFailedDeliveries = 0;
@@ -227,7 +270,7 @@ export async function getOverviewMetrics(
       conversions: conversionAggregate._count._all,
       revenueMinor: bigintToNumber(conversionAggregate._sum.valueMinor, "revenue"),
     });
-    return { ...metrics, pendingDeliveries, retryingDeliveries, permanentlyFailedDeliveries };
+    return { ...metrics, landedClicks, pendingDeliveries, retryingDeliveries, permanentlyFailedDeliveries };
   }
 
   const deliveryConversionFilter = {
@@ -265,6 +308,7 @@ export async function getCampaignDailyMetrics(
   );
   return rows.map((row) => ({
     date: row.date,
+    landedClicks: bigintToNumber(row.landedClicks, "landed clicks"),
     ...calculateDashboardMetrics({
       clicks: bigintToNumber(row.clicks, "clicks"),
       conversions: bigintToNumber(row.conversions, "conversions"),

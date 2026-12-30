@@ -8,11 +8,14 @@
  */
 
 import { validateGenericPostbackTemplate } from "@/lib/providers/generic";
+import type { MetaProviderConfiguration } from "@/lib/providers/meta-capi";
 
-export const SUPPORTED_PROVIDER_IDS = ["trafficstars", "propeller", "trafficjunky", "generic"] as const;
+export type { MetaProviderConfiguration };
+
+export const SUPPORTED_PROVIDER_IDS = ["trafficstars", "propeller", "trafficjunky", "generic", "meta"] as const;
 
 export type ProviderId = (typeof SUPPORTED_PROVIDER_IDS)[number];
-export type BuiltinProviderId = Exclude<ProviderId, "generic">;
+export type BuiltinProviderId = Exclude<ProviderId, "generic" | "meta">;
 
 export type TrafficStarsProviderConfiguration = {
   postbackUrl?: string;
@@ -64,7 +67,8 @@ export type ProviderConfiguration =
   | TrafficStarsProviderConfiguration
   | PropellerProviderConfiguration
   | TrafficJunkyProviderConfiguration
-  | GenericProviderConfiguration;
+  | GenericProviderConfiguration
+  | MetaProviderConfiguration;
 
 export type ProviderDefinition = {
   id: ProviderId;
@@ -88,6 +92,11 @@ const PROVIDER_DEFINITIONS: Record<ProviderId, ProviderDefinition> = {
     id: "trafficjunky",
     label: "TrafficJunky",
     requiredOriginalTokenKeys: ["ACLID", "aclid", "clickid", "click_id"],
+  },
+  meta: {
+    id: "meta",
+    label: "Meta Ads (CAPI)",
+    requiredOriginalTokenKeys: ["fbclid"],
   },
 };
 
@@ -292,6 +301,40 @@ function validateTrafficJunkyConfiguration(value: unknown): TrafficJunkyProvider
   };
 }
 
+function validateMetaConfiguration(value: unknown): MetaProviderConfiguration {
+  if (!isRecord(value)) throw new Error("Meta configuration must be an object.");
+  const pixelId = requiredString(value, "pixelId");
+  if (!/^\d{5,25}$/.test(pixelId)) {
+    throw new Error("pixelId must be a 5 to 25 digit numeric Meta Pixel ID.");
+  }
+  const accessToken = requiredString(value, "accessToken");
+  const rawTestEventCode = value.testEventCode;
+  let testEventCode: string | undefined;
+  if (rawTestEventCode !== undefined) {
+    if (typeof rawTestEventCode !== "string" || rawTestEventCode.trim().length === 0 || rawTestEventCode.trim().length > 128) {
+      throw new Error("testEventCode must be a non-empty string no longer than 128 characters.");
+    }
+    testEventCode = rawTestEventCode.trim();
+  }
+  const rawEventMapping = optionalStringRecord(value, "eventMapping");
+  let eventMapping: Record<string, string> | undefined;
+  if (rawEventMapping !== undefined) {
+    eventMapping = {};
+    for (const [key, mapped] of Object.entries(rawEventMapping)) {
+      if (mapped !== undefined) {
+        eventMapping[key] = mapped;
+      }
+    }
+  }
+  return {
+    pixelId,
+    accessToken,
+    testEventCode,
+    eventMapping,
+    ...optionalCommonConfiguration(value),
+  };
+}
+
 export function parseProviderId(value: unknown): ProviderId {
   if (typeof value !== "string") throw new Error("Provider type must be a supported string.");
   const normalized = value.trim().toLowerCase();
@@ -334,6 +377,8 @@ export function validateProviderConfiguration(providerId: unknown, value: unknow
       return validatePropellerConfiguration(value);
     case "trafficjunky":
       return validateTrafficJunkyConfiguration(value);
+    case "meta":
+      return validateMetaConfiguration(value);
   }
 }
 

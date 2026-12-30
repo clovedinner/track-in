@@ -6,6 +6,7 @@ import {
   type ProviderId,
   type TrafficStarsProviderConfiguration,
 } from "@/lib/providers/config";
+import { metaCapiEndpoint } from "@/lib/providers/meta-capi";
 
 /**
  * A safe, copyable representation of a provider postback URL.
@@ -32,6 +33,7 @@ type TemplateDefinition = {
 
 const DEFINITIONS: Record<ProviderId, TemplateDefinition> = {
   generic: { placeholders: {}, dynamicParameters: {} },
+  meta: { placeholders: {}, dynamicParameters: {} },
   trafficstars: {
     placeholders: {
       clickid: "{click_id}",
@@ -93,7 +95,9 @@ function endpointFromConfiguration(configuration: ProviderConfiguration): string
       ? record.endpoint
       : Array.isArray(record.eventPostbacks) && record.eventPostbacks[0] !== null && typeof record.eventPostbacks[0] === "object"
         ? (record.eventPostbacks[0] as Record<string, unknown>).url
-        : undefined;
+        : typeof record.pixelId === "string"
+          ? metaCapiEndpoint(record.pixelId)
+          : undefined;
   if (typeof candidate !== "string") throw new Error("Provider postback URL is required.");
   return candidate;
 }
@@ -174,5 +178,8 @@ export function generateProviderPostbackTemplates(
     trafficjunky: configurations.trafficjunky === undefined
       ? undefined
       : generateProviderPostbackTemplate("trafficjunky", configurations.trafficjunky),
+    meta: configurations.meta === undefined
+      ? undefined
+      : generateProviderPostbackTemplate("meta", configurations.meta),
   };
 }

@@ -1859,6 +1859,7 @@ export const ClickScalarFieldEnum = {
   campaignId: 'campaignId',
   trafficSourceId: 'trafficSourceId',
   clickedAt: 'clickedAt',
+  landedAt: 'landedAt',
   ipAddress: 'ipAddress',
   userAgent: 'userAgent',
   referrer: 'referrer',
@@ -1882,6 +1883,7 @@ export const ConversionScalarFieldEnum = {
   currency: 'currency',
   transactionReference: 'transactionReference',
   payloadHash: 'payloadHash',
+  metadata: 'metadata',
   validationState: 'validationState',
   correlationId: 'correlationId'
 } as const

@@ -98,6 +98,8 @@ export default function CampaignForm({ edit, mode, initialSources, initialOffers
 
   const selectedSource = sources.find((source) => source.id === sourceId) ?? null;
   const selectedOffer = offers.find((offer) => offer.id === offerId) ?? null;
+  const isMetaSource = selectedSource?.type === "meta";
+  const effectiveTrackingMode: "redirect" | "direct" = isMetaSource ? "direct" : trackingMode;
 
   const canSave = !submitting && !loadingLists && !listFailed &&
     (campaign ? (sourceId !== "" || campaign.trafficSourceId === null) && (offerId !== "" || campaign.offerId === null) : sourceId !== "" && offerId !== "");
@@ -114,13 +116,13 @@ export default function CampaignForm({ edit, mode, initialSources, initialOffers
       ...(name !== campaign.name ? { name } : {}),
       ...(trafficSourceId !== (campaign.trafficSourceId ?? "") ? { trafficSourceId } : {}),
       ...(offerId !== (campaign.offerId ?? "") ? { offerId } : {}),
-      ...(trackingMode !== campaign.trackingMode ? { trackingMode } : {}),
+      ...(effectiveTrackingMode !== campaign.trackingMode ? { trackingMode: effectiveTrackingMode } : {}),
     } : {
       name,
       slug: slugify(name),
       trafficSourceId,
       offerId,
-      trackingMode,
+      trackingMode: effectiveTrackingMode,
       status: "active",
       defaultCurrency: "USD",
       destinationUrl: "https://pending.invalid/",
@@ -253,7 +255,20 @@ export default function CampaignForm({ edit, mode, initialSources, initialOffers
         <div className="grid gap-5 sm:grid-cols-2">
           <label className={labelClass}>
             Traffic source
-            <select name="trafficSourceId" value={sourceId} onChange={(event) => setSourceId(event.target.value)} className={fieldClass} disabled={loadingLists}>
+            <select
+              name="trafficSourceId"
+              value={sourceId}
+              onChange={(event) => {
+                const nextId = event.target.value;
+                setSourceId(nextId);
+                const nextSource = sources.find((source) => source.id === nextId);
+                if (nextSource?.type === "meta") {
+                  setTrackingMode("direct");
+                }
+              }}
+              className={fieldClass}
+              disabled={loadingLists}
+            >
               <option value="">{loadingLists ? "Loading traffic sources…" : "Select traffic source"}</option>
               {campaign?.trafficSourceId && !sources.some((source) => source.id === campaign.trafficSourceId) ? (
                 <option value={campaign.trafficSourceId}>{campaign.trafficSourceName ?? "Saved traffic source"}{loadingLists ? "" : " (unavailable)"}</option>
@@ -280,14 +295,26 @@ export default function CampaignForm({ edit, mode, initialSources, initialOffers
 
         <fieldset>
           <legend className={labelClass}>Campaign routing</legend>
+          {isMetaSource ? (
+            <p className="mt-2 border-2 border-[#121212] bg-[#F0C020]/30 px-3 py-2 text-xs font-medium text-[#121212]">
+              Meta Ads campaigns use Direct mode so your ad links straight to your money site.
+            </p>
+          ) : null}
           <div className="mt-2 grid gap-3 sm:grid-cols-2">
-            <label className={`cursor-pointer border-2 border-[#121212] p-3.5 text-sm transition ${trackingMode === "redirect" ? "bg-[#F0C020]/30 shadow-[3px_3px_0_#121212]" : "bg-white hover:bg-[#F0F0F0]"}`}>
+            <label className={`border-2 border-[#121212] p-3.5 text-sm transition ${
+              isMetaSource
+                ? "cursor-not-allowed bg-[#F0F0F0] opacity-50"
+                : effectiveTrackingMode === "redirect"
+                  ? "cursor-pointer bg-[#F0C020]/30 shadow-[3px_3px_0_#121212]"
+                  : "cursor-pointer bg-white hover:bg-[#F0F0F0]"
+            }`}>
               <span className="flex items-center font-semibold text-[#121212]">
                 <input
                   type="radio"
                   name="trackingMode"
                   value="redirect"
-                  checked={trackingMode === "redirect"}
+                  disabled={isMetaSource}
+                  checked={effectiveTrackingMode === "redirect"}
                   onChange={() => setTrackingMode("redirect")}
                   className="mr-2 accent-[#1040C0]"
                 />
@@ -298,20 +325,22 @@ export default function CampaignForm({ edit, mode, initialSources, initialOffers
               </span>
             </label>
 
-            <label className={`cursor-pointer border-2 border-[#121212] p-3.5 text-sm transition ${trackingMode === "direct" ? "bg-[#F0C020]/30 shadow-[3px_3px_0_#121212]" : "bg-white hover:bg-[#F0F0F0]"}`}>
+            <label className={`cursor-pointer border-2 border-[#121212] p-3.5 text-sm transition ${effectiveTrackingMode === "direct" ? "bg-[#F0C020]/30 shadow-[3px_3px_0_#121212]" : "bg-white hover:bg-[#F0F0F0]"}`}>
               <span className="flex items-center font-semibold text-[#121212]">
                 <input
                   type="radio"
                   name="trackingMode"
                   value="direct"
-                  checked={trackingMode === "direct"}
+                  checked={effectiveTrackingMode === "direct"}
                   onChange={() => setTrackingMode("direct")}
                   className="mr-2 accent-[#1040C0]"
                 />
                 Direct to offer URL
               </span>
               <span className="mt-1.5 block pl-5 text-xs leading-5 text-[#3e4855]">
-                Lands visitors directly on the offer page without a redirect hop; requires the Trakio Direct script in GTM.
+                {isMetaSource
+                  ? "Lands Meta Ads clicks directly on your money site with the Trakio /g/meta.js bridge script."
+                  : "Lands visitors directly on the offer page without a redirect hop; requires the Trakio Direct script in GTM."}
               </span>
             </label>
           </div>
@@ -331,7 +360,9 @@ export default function CampaignForm({ edit, mode, initialSources, initialOffers
             <div>
               <dt className="font-semibold uppercase tracking-[0.08em] text-[#3e4855]">Routing comparison</dt>
               <dd className="mt-1 leading-5 text-[#121212]">
-                {trackingMode === "redirect" ? (
+                {isMetaSource ? (
+                  <><strong>Meta Ads Direct</strong> links straight to your money site. After creating this campaign, paste the <code className="font-mono">/g/meta.js</code> bridge script into your site’s <code className="font-mono">&lt;head&gt;</code>.</>
+                ) : effectiveTrackingMode === "redirect" ? (
                   <><strong>Redirect</strong> sends clicks through Trakio first (fastest setup, no landing-page script needed). Switch to <strong>Direct</strong> if your ad platform forbids redirect links.</>
                 ) : (
                   <><strong>Direct</strong> lands visitors straight on the offer with a GTM script capturing clicks into a first-party cookie. Switch to <strong>Redirect</strong> for server-side redirect tracking.</>

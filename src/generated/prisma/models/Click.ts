@@ -30,6 +30,7 @@ export type ClickMinAggregateOutputType = {
   campaignId: string | null
   trafficSourceId: string | null
   clickedAt: Date | null
+  landedAt: Date | null
   ipAddress: string | null
   userAgent: string | null
   referrer: string | null
@@ -43,6 +44,7 @@ export type ClickMaxAggregateOutputType = {
   campaignId: string | null
   trafficSourceId: string | null
   clickedAt: Date | null
+  landedAt: Date | null
   ipAddress: string | null
   userAgent: string | null
   referrer: string | null
@@ -56,6 +58,7 @@ export type ClickCountAggregateOutputType = {
   campaignId: number
   trafficSourceId: number
   clickedAt: number
+  landedAt: number
   ipAddress: number
   userAgent: number
   referrer: number
@@ -72,6 +75,7 @@ export type ClickMinAggregateInputType = {
   campaignId?: true
   trafficSourceId?: true
   clickedAt?: true
+  landedAt?: true
   ipAddress?: true
   userAgent?: true
   referrer?: true
@@ -85,6 +89,7 @@ export type ClickMaxAggregateInputType = {
   campaignId?: true
   trafficSourceId?: true
   clickedAt?: true
+  landedAt?: true
   ipAddress?: true
   userAgent?: true
   referrer?: true
@@ -98,6 +103,7 @@ export type ClickCountAggregateInputType = {
   campaignId?: true
   trafficSourceId?: true
   clickedAt?: true
+  landedAt?: true
   ipAddress?: true
   userAgent?: true
   referrer?: true
@@ -185,6 +191,7 @@ export type ClickGroupByOutputType = {
   campaignId: string
   trafficSourceId: string | null
   clickedAt: Date
+  landedAt: Date | null
   ipAddress: string | null
   userAgent: string | null
   referrer: string | null
@@ -220,6 +227,7 @@ export type ClickWhereInput = {
   campaignId?: Prisma.UuidFilter<"Click"> | string
   trafficSourceId?: Prisma.UuidNullableFilter<"Click"> | string | null
   clickedAt?: Prisma.DateTimeFilter<"Click"> | Date | string
+  landedAt?: Prisma.DateTimeNullableFilter<"Click"> | Date | string | null
   ipAddress?: Prisma.StringNullableFilter<"Click"> | string | null
   userAgent?: Prisma.StringNullableFilter<"Click"> | string | null
   referrer?: Prisma.StringNullableFilter<"Click"> | string | null
@@ -237,6 +245,7 @@ export type ClickOrderByWithRelationInput = {
   campaignId?: Prisma.SortOrder
   trafficSourceId?: Prisma.SortOrderInput | Prisma.SortOrder
   clickedAt?: Prisma.SortOrder
+  landedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   ipAddress?: Prisma.SortOrderInput | Prisma.SortOrder
   userAgent?: Prisma.SortOrderInput | Prisma.SortOrder
   referrer?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -257,6 +266,7 @@ export type ClickWhereUniqueInput = Prisma.AtLeast<{
   campaignId?: Prisma.UuidFilter<"Click"> | string
   trafficSourceId?: Prisma.UuidNullableFilter<"Click"> | string | null
   clickedAt?: Prisma.DateTimeFilter<"Click"> | Date | string
+  landedAt?: Prisma.DateTimeNullableFilter<"Click"> | Date | string | null
   ipAddress?: Prisma.StringNullableFilter<"Click"> | string | null
   userAgent?: Prisma.StringNullableFilter<"Click"> | string | null
   referrer?: Prisma.StringNullableFilter<"Click"> | string | null
@@ -274,6 +284,7 @@ export type ClickOrderByWithAggregationInput = {
   campaignId?: Prisma.SortOrder
   trafficSourceId?: Prisma.SortOrderInput | Prisma.SortOrder
   clickedAt?: Prisma.SortOrder
+  landedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   ipAddress?: Prisma.SortOrderInput | Prisma.SortOrder
   userAgent?: Prisma.SortOrderInput | Prisma.SortOrder
   referrer?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -294,6 +305,7 @@ export type ClickScalarWhereWithAggregatesInput = {
   campaignId?: Prisma.UuidWithAggregatesFilter<"Click"> | string
   trafficSourceId?: Prisma.UuidNullableWithAggregatesFilter<"Click"> | string | null
   clickedAt?: Prisma.DateTimeWithAggregatesFilter<"Click"> | Date | string
+  landedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"Click"> | Date | string | null
   ipAddress?: Prisma.StringNullableWithAggregatesFilter<"Click"> | string | null
   userAgent?: Prisma.StringNullableWithAggregatesFilter<"Click"> | string | null
   referrer?: Prisma.StringNullableWithAggregatesFilter<"Click"> | string | null
@@ -306,6 +318,7 @@ export type ClickCreateInput = {
   id?: string
   clickId: string
   clickedAt?: Date | string
+  landedAt?: Date | string | null
   ipAddress?: string | null
   userAgent?: string | null
   referrer?: string | null
@@ -323,6 +336,7 @@ export type ClickUncheckedCreateInput = {
   campaignId: string
   trafficSourceId?: string | null
   clickedAt?: Date | string
+  landedAt?: Date | string | null
   ipAddress?: string | null
   userAgent?: string | null
   referrer?: string | null
@@ -336,6 +350,7 @@ export type ClickUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   clickId?: Prisma.StringFieldUpdateOperationsInput | string
   clickedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  landedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   ipAddress?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   userAgent?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   referrer?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -353,6 +368,7 @@ export type ClickUncheckedUpdateInput = {
   campaignId?: Prisma.StringFieldUpdateOperationsInput | string
   trafficSourceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   clickedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  landedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   ipAddress?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   userAgent?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   referrer?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -368,6 +384,7 @@ export type ClickCreateManyInput = {
   campaignId: string
   trafficSourceId?: string | null
   clickedAt?: Date | string
+  landedAt?: Date | string | null
   ipAddress?: string | null
   userAgent?: string | null
   referrer?: string | null
@@ -380,6 +397,7 @@ export type ClickUpdateManyMutationInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   clickId?: Prisma.StringFieldUpdateOperationsInput | string
   clickedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  landedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   ipAddress?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   userAgent?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   referrer?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -394,6 +412,7 @@ export type ClickUncheckedUpdateManyInput = {
   campaignId?: Prisma.StringFieldUpdateOperationsInput | string
   trafficSourceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   clickedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  landedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   ipAddress?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   userAgent?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   referrer?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -418,6 +437,7 @@ export type ClickCountOrderByAggregateInput = {
   campaignId?: Prisma.SortOrder
   trafficSourceId?: Prisma.SortOrder
   clickedAt?: Prisma.SortOrder
+  landedAt?: Prisma.SortOrder
   ipAddress?: Prisma.SortOrder
   userAgent?: Prisma.SortOrder
   referrer?: Prisma.SortOrder
@@ -432,6 +452,7 @@ export type ClickMaxOrderByAggregateInput = {
   campaignId?: Prisma.SortOrder
   trafficSourceId?: Prisma.SortOrder
   clickedAt?: Prisma.SortOrder
+  landedAt?: Prisma.SortOrder
   ipAddress?: Prisma.SortOrder
   userAgent?: Prisma.SortOrder
   referrer?: Prisma.SortOrder
@@ -445,6 +466,7 @@ export type ClickMinOrderByAggregateInput = {
   campaignId?: Prisma.SortOrder
   trafficSourceId?: Prisma.SortOrder
   clickedAt?: Prisma.SortOrder
+  landedAt?: Prisma.SortOrder
   ipAddress?: Prisma.SortOrder
   userAgent?: Prisma.SortOrder
   referrer?: Prisma.SortOrder
@@ -559,6 +581,7 @@ export type ClickCreateWithoutTrafficSourceInput = {
   id?: string
   clickId: string
   clickedAt?: Date | string
+  landedAt?: Date | string | null
   ipAddress?: string | null
   userAgent?: string | null
   referrer?: string | null
@@ -574,6 +597,7 @@ export type ClickUncheckedCreateWithoutTrafficSourceInput = {
   clickId: string
   campaignId: string
   clickedAt?: Date | string
+  landedAt?: Date | string | null
   ipAddress?: string | null
   userAgent?: string | null
   referrer?: string | null
@@ -618,6 +642,7 @@ export type ClickScalarWhereInput = {
   campaignId?: Prisma.UuidFilter<"Click"> | string
   trafficSourceId?: Prisma.UuidNullableFilter<"Click"> | string | null
   clickedAt?: Prisma.DateTimeFilter<"Click"> | Date | string
+  landedAt?: Prisma.DateTimeNullableFilter<"Click"> | Date | string | null
   ipAddress?: Prisma.StringNullableFilter<"Click"> | string | null
   userAgent?: Prisma.StringNullableFilter<"Click"> | string | null
   referrer?: Prisma.StringNullableFilter<"Click"> | string | null
@@ -630,6 +655,7 @@ export type ClickCreateWithoutCampaignInput = {
   id?: string
   clickId: string
   clickedAt?: Date | string
+  landedAt?: Date | string | null
   ipAddress?: string | null
   userAgent?: string | null
   referrer?: string | null
@@ -645,6 +671,7 @@ export type ClickUncheckedCreateWithoutCampaignInput = {
   clickId: string
   trafficSourceId?: string | null
   clickedAt?: Date | string
+  landedAt?: Date | string | null
   ipAddress?: string | null
   userAgent?: string | null
   referrer?: string | null
@@ -684,6 +711,7 @@ export type ClickCreateWithoutConversionsInput = {
   id?: string
   clickId: string
   clickedAt?: Date | string
+  landedAt?: Date | string | null
   ipAddress?: string | null
   userAgent?: string | null
   referrer?: string | null
@@ -700,6 +728,7 @@ export type ClickUncheckedCreateWithoutConversionsInput = {
   campaignId: string
   trafficSourceId?: string | null
   clickedAt?: Date | string
+  landedAt?: Date | string | null
   ipAddress?: string | null
   userAgent?: string | null
   referrer?: string | null
@@ -728,6 +757,7 @@ export type ClickUpdateWithoutConversionsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   clickId?: Prisma.StringFieldUpdateOperationsInput | string
   clickedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  landedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   ipAddress?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   userAgent?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   referrer?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -744,6 +774,7 @@ export type ClickUncheckedUpdateWithoutConversionsInput = {
   campaignId?: Prisma.StringFieldUpdateOperationsInput | string
   trafficSourceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   clickedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  landedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   ipAddress?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   userAgent?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   referrer?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -757,6 +788,7 @@ export type ClickCreateManyTrafficSourceInput = {
   clickId: string
   campaignId: string
   clickedAt?: Date | string
+  landedAt?: Date | string | null
   ipAddress?: string | null
   userAgent?: string | null
   referrer?: string | null
@@ -769,6 +801,7 @@ export type ClickUpdateWithoutTrafficSourceInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   clickId?: Prisma.StringFieldUpdateOperationsInput | string
   clickedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  landedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   ipAddress?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   userAgent?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   referrer?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -784,6 +817,7 @@ export type ClickUncheckedUpdateWithoutTrafficSourceInput = {
   clickId?: Prisma.StringFieldUpdateOperationsInput | string
   campaignId?: Prisma.StringFieldUpdateOperationsInput | string
   clickedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  landedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   ipAddress?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   userAgent?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   referrer?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -798,6 +832,7 @@ export type ClickUncheckedUpdateManyWithoutTrafficSourceInput = {
   clickId?: Prisma.StringFieldUpdateOperationsInput | string
   campaignId?: Prisma.StringFieldUpdateOperationsInput | string
   clickedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  landedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   ipAddress?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   userAgent?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   referrer?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -811,6 +846,7 @@ export type ClickCreateManyCampaignInput = {
   clickId: string
   trafficSourceId?: string | null
   clickedAt?: Date | string
+  landedAt?: Date | string | null
   ipAddress?: string | null
   userAgent?: string | null
   referrer?: string | null
@@ -823,6 +859,7 @@ export type ClickUpdateWithoutCampaignInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   clickId?: Prisma.StringFieldUpdateOperationsInput | string
   clickedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  landedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   ipAddress?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   userAgent?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   referrer?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -838,6 +875,7 @@ export type ClickUncheckedUpdateWithoutCampaignInput = {
   clickId?: Prisma.StringFieldUpdateOperationsInput | string
   trafficSourceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   clickedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  landedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   ipAddress?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   userAgent?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   referrer?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -852,6 +890,7 @@ export type ClickUncheckedUpdateManyWithoutCampaignInput = {
   clickId?: Prisma.StringFieldUpdateOperationsInput | string
   trafficSourceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   clickedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  landedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   ipAddress?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   userAgent?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   referrer?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -897,6 +936,7 @@ export type ClickSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   campaignId?: boolean
   trafficSourceId?: boolean
   clickedAt?: boolean
+  landedAt?: boolean
   ipAddress?: boolean
   userAgent?: boolean
   referrer?: boolean
@@ -915,6 +955,7 @@ export type ClickSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensi
   campaignId?: boolean
   trafficSourceId?: boolean
   clickedAt?: boolean
+  landedAt?: boolean
   ipAddress?: boolean
   userAgent?: boolean
   referrer?: boolean
@@ -931,6 +972,7 @@ export type ClickSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensi
   campaignId?: boolean
   trafficSourceId?: boolean
   clickedAt?: boolean
+  landedAt?: boolean
   ipAddress?: boolean
   userAgent?: boolean
   referrer?: boolean
@@ -947,6 +989,7 @@ export type ClickSelectScalar = {
   campaignId?: boolean
   trafficSourceId?: boolean
   clickedAt?: boolean
+  landedAt?: boolean
   ipAddress?: boolean
   userAgent?: boolean
   referrer?: boolean
@@ -955,7 +998,7 @@ export type ClickSelectScalar = {
   correlationId?: boolean
 }
 
-export type ClickOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "clickId" | "campaignId" | "trafficSourceId" | "clickedAt" | "ipAddress" | "userAgent" | "referrer" | "destinationUrl" | "trackingTokens" | "correlationId", ExtArgs["result"]["click"]>
+export type ClickOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "clickId" | "campaignId" | "trafficSourceId" | "clickedAt" | "landedAt" | "ipAddress" | "userAgent" | "referrer" | "destinationUrl" | "trackingTokens" | "correlationId", ExtArgs["result"]["click"]>
 export type ClickInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   campaign?: boolean | Prisma.CampaignDefaultArgs<ExtArgs>
   trafficSource?: boolean | Prisma.Click$trafficSourceArgs<ExtArgs>
@@ -984,6 +1027,7 @@ export type $ClickPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs 
     campaignId: string
     trafficSourceId: string | null
     clickedAt: Date
+    landedAt: Date | null
     ipAddress: string | null
     userAgent: string | null
     referrer: string | null
@@ -1421,6 +1465,7 @@ export interface ClickFieldRefs {
   readonly campaignId: Prisma.FieldRef<"Click", 'String'>
   readonly trafficSourceId: Prisma.FieldRef<"Click", 'String'>
   readonly clickedAt: Prisma.FieldRef<"Click", 'DateTime'>
+  readonly landedAt: Prisma.FieldRef<"Click", 'DateTime'>
   readonly ipAddress: Prisma.FieldRef<"Click", 'String'>
   readonly userAgent: Prisma.FieldRef<"Click", 'String'>
   readonly referrer: Prisma.FieldRef<"Click", 'String'>

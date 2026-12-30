@@ -78,6 +78,7 @@ export type ConversionCountAggregateOutputType = {
   currency: number
   transactionReference: number
   payloadHash: number
+  metadata: number
   validationState: number
   correlationId: number
   _all: number
@@ -136,6 +137,7 @@ export type ConversionCountAggregateInputType = {
   currency?: true
   transactionReference?: true
   payloadHash?: true
+  metadata?: true
   validationState?: true
   correlationId?: true
   _all?: true
@@ -239,6 +241,7 @@ export type ConversionGroupByOutputType = {
   currency: string
   transactionReference: string | null
   payloadHash: string
+  metadata: runtime.JsonValue
   validationState: string
   correlationId: string
   _count: ConversionCountAggregateOutputType | null
@@ -278,6 +281,7 @@ export type ConversionWhereInput = {
   currency?: Prisma.StringFilter<"Conversion"> | string
   transactionReference?: Prisma.StringNullableFilter<"Conversion"> | string | null
   payloadHash?: Prisma.StringFilter<"Conversion"> | string
+  metadata?: Prisma.JsonFilter<"Conversion">
   validationState?: Prisma.StringFilter<"Conversion"> | string
   correlationId?: Prisma.UuidFilter<"Conversion"> | string
   click?: Prisma.XOR<Prisma.ClickScalarRelationFilter, Prisma.ClickWhereInput>
@@ -296,6 +300,7 @@ export type ConversionOrderByWithRelationInput = {
   currency?: Prisma.SortOrder
   transactionReference?: Prisma.SortOrderInput | Prisma.SortOrder
   payloadHash?: Prisma.SortOrder
+  metadata?: Prisma.SortOrder
   validationState?: Prisma.SortOrder
   correlationId?: Prisma.SortOrder
   click?: Prisma.ClickOrderByWithRelationInput
@@ -318,6 +323,7 @@ export type ConversionWhereUniqueInput = Prisma.AtLeast<{
   currency?: Prisma.StringFilter<"Conversion"> | string
   transactionReference?: Prisma.StringNullableFilter<"Conversion"> | string | null
   payloadHash?: Prisma.StringFilter<"Conversion"> | string
+  metadata?: Prisma.JsonFilter<"Conversion">
   validationState?: Prisma.StringFilter<"Conversion"> | string
   correlationId?: Prisma.UuidFilter<"Conversion"> | string
   click?: Prisma.XOR<Prisma.ClickScalarRelationFilter, Prisma.ClickWhereInput>
@@ -336,6 +342,7 @@ export type ConversionOrderByWithAggregationInput = {
   currency?: Prisma.SortOrder
   transactionReference?: Prisma.SortOrderInput | Prisma.SortOrder
   payloadHash?: Prisma.SortOrder
+  metadata?: Prisma.SortOrder
   validationState?: Prisma.SortOrder
   correlationId?: Prisma.SortOrder
   _count?: Prisma.ConversionCountOrderByAggregateInput
@@ -360,6 +367,7 @@ export type ConversionScalarWhereWithAggregatesInput = {
   currency?: Prisma.StringWithAggregatesFilter<"Conversion"> | string
   transactionReference?: Prisma.StringNullableWithAggregatesFilter<"Conversion"> | string | null
   payloadHash?: Prisma.StringWithAggregatesFilter<"Conversion"> | string
+  metadata?: Prisma.JsonWithAggregatesFilter<"Conversion">
   validationState?: Prisma.StringWithAggregatesFilter<"Conversion"> | string
   correlationId?: Prisma.UuidWithAggregatesFilter<"Conversion"> | string
 }
@@ -375,6 +383,7 @@ export type ConversionCreateInput = {
   currency: string
   transactionReference?: string | null
   payloadHash: string
+  metadata?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   validationState?: string
   correlationId: string
   click: Prisma.ClickCreateNestedOneWithoutConversionsInput
@@ -393,6 +402,7 @@ export type ConversionUncheckedCreateInput = {
   currency: string
   transactionReference?: string | null
   payloadHash: string
+  metadata?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   validationState?: string
   correlationId: string
   outboundPostbacks?: Prisma.OutboundPostbackUncheckedCreateNestedManyWithoutConversionInput
@@ -409,6 +419,7 @@ export type ConversionUpdateInput = {
   currency?: Prisma.StringFieldUpdateOperationsInput | string
   transactionReference?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   payloadHash?: Prisma.StringFieldUpdateOperationsInput | string
+  metadata?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   validationState?: Prisma.StringFieldUpdateOperationsInput | string
   correlationId?: Prisma.StringFieldUpdateOperationsInput | string
   click?: Prisma.ClickUpdateOneRequiredWithoutConversionsNestedInput
@@ -427,6 +438,7 @@ export type ConversionUncheckedUpdateInput = {
   currency?: Prisma.StringFieldUpdateOperationsInput | string
   transactionReference?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   payloadHash?: Prisma.StringFieldUpdateOperationsInput | string
+  metadata?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   validationState?: Prisma.StringFieldUpdateOperationsInput | string
   correlationId?: Prisma.StringFieldUpdateOperationsInput | string
   outboundPostbacks?: Prisma.OutboundPostbackUncheckedUpdateManyWithoutConversionNestedInput
@@ -444,6 +456,7 @@ export type ConversionCreateManyInput = {
   currency: string
   transactionReference?: string | null
   payloadHash: string
+  metadata?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   validationState?: string
   correlationId: string
 }
@@ -459,6 +472,7 @@ export type ConversionUpdateManyMutationInput = {
   currency?: Prisma.StringFieldUpdateOperationsInput | string
   transactionReference?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   payloadHash?: Prisma.StringFieldUpdateOperationsInput | string
+  metadata?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   validationState?: Prisma.StringFieldUpdateOperationsInput | string
   correlationId?: Prisma.StringFieldUpdateOperationsInput | string
 }
@@ -475,6 +489,7 @@ export type ConversionUncheckedUpdateManyInput = {
   currency?: Prisma.StringFieldUpdateOperationsInput | string
   transactionReference?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   payloadHash?: Prisma.StringFieldUpdateOperationsInput | string
+  metadata?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   validationState?: Prisma.StringFieldUpdateOperationsInput | string
   correlationId?: Prisma.StringFieldUpdateOperationsInput | string
 }
@@ -506,6 +521,7 @@ export type ConversionCountOrderByAggregateInput = {
   currency?: Prisma.SortOrder
   transactionReference?: Prisma.SortOrder
   payloadHash?: Prisma.SortOrder
+  metadata?: Prisma.SortOrder
   validationState?: Prisma.SortOrder
   correlationId?: Prisma.SortOrder
 }
@@ -622,6 +638,7 @@ export type ConversionCreateWithoutClickInput = {
   currency: string
   transactionReference?: string | null
   payloadHash: string
+  metadata?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   validationState?: string
   correlationId: string
   outboundPostbacks?: Prisma.OutboundPostbackCreateNestedManyWithoutConversionInput
@@ -638,6 +655,7 @@ export type ConversionUncheckedCreateWithoutClickInput = {
   currency: string
   transactionReference?: string | null
   payloadHash: string
+  metadata?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   validationState?: string
   correlationId: string
   outboundPostbacks?: Prisma.OutboundPostbackUncheckedCreateNestedManyWithoutConversionInput
@@ -684,6 +702,7 @@ export type ConversionScalarWhereInput = {
   currency?: Prisma.StringFilter<"Conversion"> | string
   transactionReference?: Prisma.StringNullableFilter<"Conversion"> | string | null
   payloadHash?: Prisma.StringFilter<"Conversion"> | string
+  metadata?: Prisma.JsonFilter<"Conversion">
   validationState?: Prisma.StringFilter<"Conversion"> | string
   correlationId?: Prisma.UuidFilter<"Conversion"> | string
 }
@@ -699,6 +718,7 @@ export type ConversionCreateWithoutOutboundPostbacksInput = {
   currency: string
   transactionReference?: string | null
   payloadHash: string
+  metadata?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   validationState?: string
   correlationId: string
   click: Prisma.ClickCreateNestedOneWithoutConversionsInput
@@ -716,6 +736,7 @@ export type ConversionUncheckedCreateWithoutOutboundPostbacksInput = {
   currency: string
   transactionReference?: string | null
   payloadHash: string
+  metadata?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   validationState?: string
   correlationId: string
 }
@@ -747,6 +768,7 @@ export type ConversionUpdateWithoutOutboundPostbacksInput = {
   currency?: Prisma.StringFieldUpdateOperationsInput | string
   transactionReference?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   payloadHash?: Prisma.StringFieldUpdateOperationsInput | string
+  metadata?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   validationState?: Prisma.StringFieldUpdateOperationsInput | string
   correlationId?: Prisma.StringFieldUpdateOperationsInput | string
   click?: Prisma.ClickUpdateOneRequiredWithoutConversionsNestedInput
@@ -764,6 +786,7 @@ export type ConversionUncheckedUpdateWithoutOutboundPostbacksInput = {
   currency?: Prisma.StringFieldUpdateOperationsInput | string
   transactionReference?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   payloadHash?: Prisma.StringFieldUpdateOperationsInput | string
+  metadata?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   validationState?: Prisma.StringFieldUpdateOperationsInput | string
   correlationId?: Prisma.StringFieldUpdateOperationsInput | string
 }
@@ -779,6 +802,7 @@ export type ConversionCreateManyClickInput = {
   currency: string
   transactionReference?: string | null
   payloadHash: string
+  metadata?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   validationState?: string
   correlationId: string
 }
@@ -794,6 +818,7 @@ export type ConversionUpdateWithoutClickInput = {
   currency?: Prisma.StringFieldUpdateOperationsInput | string
   transactionReference?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   payloadHash?: Prisma.StringFieldUpdateOperationsInput | string
+  metadata?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   validationState?: Prisma.StringFieldUpdateOperationsInput | string
   correlationId?: Prisma.StringFieldUpdateOperationsInput | string
   outboundPostbacks?: Prisma.OutboundPostbackUpdateManyWithoutConversionNestedInput
@@ -810,6 +835,7 @@ export type ConversionUncheckedUpdateWithoutClickInput = {
   currency?: Prisma.StringFieldUpdateOperationsInput | string
   transactionReference?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   payloadHash?: Prisma.StringFieldUpdateOperationsInput | string
+  metadata?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   validationState?: Prisma.StringFieldUpdateOperationsInput | string
   correlationId?: Prisma.StringFieldUpdateOperationsInput | string
   outboundPostbacks?: Prisma.OutboundPostbackUncheckedUpdateManyWithoutConversionNestedInput
@@ -826,6 +852,7 @@ export type ConversionUncheckedUpdateManyWithoutClickInput = {
   currency?: Prisma.StringFieldUpdateOperationsInput | string
   transactionReference?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   payloadHash?: Prisma.StringFieldUpdateOperationsInput | string
+  metadata?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   validationState?: Prisma.StringFieldUpdateOperationsInput | string
   correlationId?: Prisma.StringFieldUpdateOperationsInput | string
 }
@@ -873,6 +900,7 @@ export type ConversionSelect<ExtArgs extends runtime.Types.Extensions.InternalAr
   currency?: boolean
   transactionReference?: boolean
   payloadHash?: boolean
+  metadata?: boolean
   validationState?: boolean
   correlationId?: boolean
   click?: boolean | Prisma.ClickDefaultArgs<ExtArgs>
@@ -892,6 +920,7 @@ export type ConversionSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Ex
   currency?: boolean
   transactionReference?: boolean
   payloadHash?: boolean
+  metadata?: boolean
   validationState?: boolean
   correlationId?: boolean
   click?: boolean | Prisma.ClickDefaultArgs<ExtArgs>
@@ -909,6 +938,7 @@ export type ConversionSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Ex
   currency?: boolean
   transactionReference?: boolean
   payloadHash?: boolean
+  metadata?: boolean
   validationState?: boolean
   correlationId?: boolean
   click?: boolean | Prisma.ClickDefaultArgs<ExtArgs>
@@ -926,11 +956,12 @@ export type ConversionSelectScalar = {
   currency?: boolean
   transactionReference?: boolean
   payloadHash?: boolean
+  metadata?: boolean
   validationState?: boolean
   correlationId?: boolean
 }
 
-export type ConversionOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "clickRecordId" | "source" | "eventId" | "eventType" | "occurredAt" | "receivedAt" | "valueMinor" | "currency" | "transactionReference" | "payloadHash" | "validationState" | "correlationId", ExtArgs["result"]["conversion"]>
+export type ConversionOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "clickRecordId" | "source" | "eventId" | "eventType" | "occurredAt" | "receivedAt" | "valueMinor" | "currency" | "transactionReference" | "payloadHash" | "metadata" | "validationState" | "correlationId", ExtArgs["result"]["conversion"]>
 export type ConversionInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   click?: boolean | Prisma.ClickDefaultArgs<ExtArgs>
   outboundPostbacks?: boolean | Prisma.Conversion$outboundPostbacksArgs<ExtArgs>
@@ -961,6 +992,7 @@ export type $ConversionPayload<ExtArgs extends runtime.Types.Extensions.Internal
     currency: string
     transactionReference: string | null
     payloadHash: string
+    metadata: runtime.JsonValue
     validationState: string
     correlationId: string
   }, ExtArgs["result"]["conversion"]>
@@ -1399,6 +1431,7 @@ export interface ConversionFieldRefs {
   readonly currency: Prisma.FieldRef<"Conversion", 'String'>
   readonly transactionReference: Prisma.FieldRef<"Conversion", 'String'>
   readonly payloadHash: Prisma.FieldRef<"Conversion", 'String'>
+  readonly metadata: Prisma.FieldRef<"Conversion", 'Json'>
   readonly validationState: Prisma.FieldRef<"Conversion", 'String'>
   readonly correlationId: Prisma.FieldRef<"Conversion", 'String'>
 }

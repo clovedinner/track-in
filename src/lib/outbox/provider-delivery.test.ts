@@ -143,4 +143,65 @@ describe("provider outbox delivery", () => {
     expect(result).toMatchObject({ outcome: "failed", kind: "permanent" });
     expect(successfulFetch).not.toHaveBeenCalled();
   });
+
+  it("delivers Meta CAPI conversions using job.providerConfiguration without overwriting postbackUrl", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      new Response(JSON.stringify({ events_received: 1 }), { status: 200 }),
+    );
+    const result = await createProviderOutboxDelivery(fetchImpl)(baseJob({
+      providerId: "meta",
+      destination: "https://graph.facebook.com/v21.0/123456789012345/events",
+      providerConfiguration: {
+        pixelId: "123456789012345",
+        accessToken: "EAAB_META_SECRET",
+        testEventCode: "TEST42",
+      },
+      clickTokens: { fbclid: "IwAR_CLICK_1" },
+      clickContext: {
+        ipAddress: "198.51.100.7",
+        userAgent: "Mozilla/5.0",
+        clickedAt: new Date("2026-12-18T10:00:00.000Z"),
+        destinationUrl: "https://offer.example/page",
+      },
+      conversion: {
+        eventId: "event-meta-1",
+        eventType: "ftd",
+        valueMinor: BigInt(500000),
+        currency: "IDR",
+        occurredAt: new Date("2026-12-18T10:05:00.000Z"),
+        transactionReference: "tk_dedup_99",
+        metadata: { fbp: "fb.1.1700000000.111" },
+      },
+    }));
+
+    expect(result).toEqual({
+      outcome: "delivered",
+      responseStatus: 200,
+      responseSummary: "Meta CAPI accepted event (events_received=1).",
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchImpl.mock.calls[0] ?? [];
+    expect(url).toBe("https://graph.facebook.com/v21.0/123456789012345/events");
+    expect(init?.method).toBe("POST");
+    expect((init?.headers as Record<string, string>)?.authorization).toBe("Bearer EAAB_META_SECRET");
+    const parsedBody = JSON.parse(String(init?.body)) as { test_event_code: string; data: Array<Record<string, unknown>> };
+    expect(parsedBody.test_event_code).toBe("TEST42");
+    expect(parsedBody.data[0]).toMatchObject({
+      event_name: "Purchase",
+      event_id: "tk_dedup_99",
+      custom_data: { value: 500000, currency: "IDR" },
+    });
+  });
+
+  it("classifies invalid Meta configuration as a permanent failure without calling fetch", async () => {
+    const fetchImpl = vi.fn<typeof fetch>();
+    const result = await createProviderOutboxDelivery(fetchImpl)(baseJob({
+      providerId: "meta",
+      providerConfiguration: { pixelId: "not-a-pixel-id", accessToken: "EAAB_SECRET" },
+    }));
+
+    expect(result).toMatchObject({ outcome: "failed", kind: "permanent" });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain("EAAB_SECRET");
+  });
 });
