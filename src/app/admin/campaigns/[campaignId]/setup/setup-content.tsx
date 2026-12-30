@@ -109,8 +109,8 @@ export default function CampaignSetupContent({ campaign }: { campaign: CampaignS
           {isMeta
             ? "Follow these 3 steps to paste the Trakio Meta Bridge script into your money site’s <head>, use the Direct URL in Meta Ads, and verify browser + server CAPI deduplication."
             : isDirect
-              ? "Follow these 4 steps to install the Direct tracking script in GTM, launch your Direct campaign URL, add GTM conversion tags, and verify attribution with a safe test visit."
-              : "Follow these 3 steps to copy your Trakio tracking URL into your ad platform, add GTM conversion tags on thank-you pages, and verify attribution with a safe test visit."}
+              ? "Follow these 4 steps to install the Direct tracking script in GTM, launch your Direct campaign URL, connect conversion postbacks (via server-to-server GET callback or GTM), and verify attribution with a safe test visit."
+              : "Follow these 3 steps to copy your Trakio tracking URL into your ad platform, connect conversion postbacks (via server-to-server GET callback or GTM), and verify attribution with a safe test visit."}
         </p>
       </header>
 
@@ -237,18 +237,25 @@ export default function CampaignSetupContent({ campaign }: { campaign: CampaignS
           <StepCard
             step={isDirect ? 3 : 2}
             headingId="postback-heading"
-            title="Add GTM Conversion Tags"
-            summary={isDirect
-              ? "Fire these image URLs on registration and deposit thank-you pages. Map the postback cid parameter to a GTM First-Party Cookie variable named trackin_cid."
-              : "Fire these image URLs on registration and deposit thank-you pages using the cid passed to your money site. They contain no credentials."}
+            title="Conversion Postback URLs (S2S or GTM)"
+            summary="Use these GET URLs either from your money-site backend (Server-to-Server) or as GTM Custom Image tags. No credentials required."
           >
-            {isDirect ? (
-              <div className="border-2 border-[#121212] bg-[#F0F0F0] px-4 py-3 text-xs leading-5 text-[#121212]">
-                Create a GTM <strong>First-Party Cookie</strong> variable named <code className="font-mono font-bold">trackin_cid</code> and pass it as the <code className="font-mono font-bold">cid</code> query parameter on conversion pages such as <code className="font-mono">register-done</code>.
-              </div>
-            ) : null}
+            <div className="mb-4 space-y-1.5 border-2 border-[#121212] bg-[#F0F0F0] px-4 py-3 text-xs leading-5 text-[#121212]">
+              <p>
+                <strong>Server-to-Server (no thank-you page / no GTM):</strong> Send an HTTP{" "}
+                <code className="font-mono font-bold">GET</code> request from your backend replacing{" "}
+                <code className="font-mono font-bold">{"{{ClickID}}"}</code> with the player&apos;s saved{" "}
+                <code className="font-mono font-bold">cid</code> (optional{" "}
+                <code className="font-mono font-bold">{"&payout={amount}&currency=MYR&txid={id}"}</code>).
+              </p>
+              <p>
+                <strong>GTM (thank-you pages):</strong> Paste as a Custom Image tag and map{" "}
+                <code className="font-mono font-bold">{"{{ClickID}}"}</code> to your GTM variable (
+                <code className="font-mono font-bold">trackin_cid</code> cookie in Direct mode).
+              </p>
+            </div>
             {report.gtm.snippets.map((snippet) => (
-              <CopyableSnippet key={snippet.eventType} value={snippet.imageUrl} title={`${snippet.label} image URL`} buttonLabel="Copy URL" />
+              <CopyableSnippet key={snippet.eventType} value={snippet.imageUrl} title={`${snippet.label} postback URL`} buttonLabel="Copy URL" />
             ))}
           </StepCard>
 
