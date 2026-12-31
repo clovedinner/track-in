@@ -110,7 +110,10 @@ describe("conversion intake", () => {
     ).toBeUndefined();
   });
 
-  it("converts decimal payout/value accurately to minor units for 2-decimal and zero-decimal currencies", () => {
+  it("converts integer and decimal payout/value as major units while keeping value_minor raw", () => {
+    expect(
+      parsePublicPostback(new URL("https://tracker.test/postback?cid=click-1&et=purchase&payout=100&currency=MYR")).valueMinor,
+    ).toBe(BigInt(10000));
     expect(
       parsePublicPostback(new URL("https://tracker.test/postback?cid=click-1&et=purchase&payout=10.50&currency=MYR")).valueMinor,
     ).toBe(BigInt(1050));
@@ -127,8 +130,14 @@ describe("conversion intake", () => {
       parsePublicPostback(new URL("https://tracker.test/postback?cid=click-1&et=purchase&payout=50000.6&currency=IDR")).valueMinor,
     ).toBe(BigInt(50001));
     expect(
-      parsePublicPostback(new URL("https://tracker.test/postback?cid=click-1&et=purchase&payout=10&currency=MYR")).valueMinor,
-    ).toBe(BigInt(10));
+      parsePublicPostback(new URL("https://tracker.test/postback?cid=click-1&et=purchase&payout=500000&currency=idr")).valueMinor,
+    ).toBe(BigInt(500000));
+    expect(
+      parsePublicPostback(new URL("https://tracker.test/postback?cid=click-1&et=purchase&payout=0&currency=MYR")).valueMinor,
+    ).toBe(BigInt(0));
+    expect(
+      parsePublicPostback(new URL("https://tracker.test/postback?cid=click-1&et=purchase&value_minor=100&currency=MYR")).valueMinor,
+    ).toBe(BigInt(100));
   });
 
   it("supports S2S query parameter aliases (cnv_id, cnv_status, event, cnv_currency)", () => {
@@ -137,7 +146,7 @@ describe("conversion intake", () => {
     );
     expect(parsed.cid).toBe("click-1");
     expect(parsed.eventType).toBe("purchase");
-    expect(parsed.valueMinor).toBe(BigInt(10));
+    expect(parsed.valueMinor).toBe(BigInt(1000));
     expect(parsed.currency).toBe("MYR");
 
     const withEventAlias = parsePublicPostback(

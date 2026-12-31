@@ -108,8 +108,8 @@ export function parseConversionPayload(payload: unknown): ConversionInput {
   };
 }
 
-function parseDecimalToMinorUnits(rawValue: string, currency: string | undefined): bigint {
-  const [wholePart, fractionPart] = rawValue.split(".");
+function parseMajorUnitsToMinorUnits(rawValue: string, currency: string | undefined): bigint {
+  const [wholePart, fractionPart = ""] = rawValue.split(".");
   if (currency !== undefined && ZERO_DECIMAL_CURRENCIES.has(currency)) {
     const firstDigit = Number(fractionPart[0] ?? "0");
     const whole = BigInt(wholePart);
@@ -171,10 +171,8 @@ export function parsePublicPostback(url: URL, now = new Date()): PublicPostbackI
     valueMinor = BigInt(trimmed);
   } else if (rawPayoutOrValue !== null) {
     const trimmed = rawPayoutOrValue.trim();
-    if (/^\d{1,18}$/.test(trimmed)) {
-      valueMinor = BigInt(trimmed);
-    } else if (/^\d{1,15}\.\d{1,6}$/.test(trimmed)) {
-      valueMinor = parseDecimalToMinorUnits(trimmed, currency);
+    if (/^\d{1,15}(?:\.\d{1,6})?$/.test(trimmed)) {
+      valueMinor = parseMajorUnitsToMinorUnits(trimmed, currency);
     } else {
       throw new Error("payout or value must be a non-negative integer or decimal amount.");
     }
