@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { formatMinorCurrency } from "@/lib/currency";
 import type { ResolvedDateRangePreset } from "@/lib/date-range";
 
 type Conversion = Awaited<ReturnType<typeof import("@/lib/admin/conversions").getConversionWorkspace>>[number];
@@ -84,7 +85,7 @@ export default function ConversionsClient({ initialConversions, campaigns, traff
             <Detail label="Source" value={selected.source} />
             <Detail label="Occurred" value={formatDate(selected.occurredAt)} />
             <Detail label="Received" value={formatDate(selected.receivedAt)} />
-            <Detail label="Value" value={`${selected.valueMinor} ${selected.currency}`} mono />
+            <Detail label="Value" value={formatMinorCurrency(selected.valueMinor, selected.currency)} mono />
             <Detail label="Visit ID" value={selected.click.clickId} mono />
             <Detail label="Campaign" value={selected.click.campaign.name} />
             <Detail label="Offer" value={selected.click.campaign.offer?.name ?? "—"} />

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { OutboundPostbackStatus } from "@/generated/prisma/enums";
+import { formatMinorCurrency } from "@/lib/currency";
 
 type Status = "pending" | "processing" | "retryable_failed" | "delivered" | "permanently_failed";
 type Filter = Status | "all";
@@ -226,7 +227,7 @@ export default function DeliveryHealthClient({ timezone, initialData, initialFil
                       <td className="px-4 py-4">
                         <p className="font-medium">{postback.conversion.event_type}</p>
                         <p className="mt-1 font-mono text-[11px] text-[#3e4855]" title={postback.conversion.event_id}>{shortId(postback.conversion.event_id)}</p>
-                        <p className="mt-1 text-xs text-[#121212]">{postback.conversion.value_minor} {postback.conversion.currency}</p>
+                        <p className="mt-1 text-xs text-[#121212]">{formatMinorCurrency(postback.conversion.value_minor, postback.conversion.currency)}</p>
                       </td>
                       <td className="px-4 py-4">
                         <p className="font-medium">{postback.conversion.campaign.name}</p>
